@@ -1,0 +1,56 @@
+package org.dru.agm.asm.analysis;
+
+import org.dru.agm.asm.ast.*;
+import org.dru.agm.asm.instruction.*;
+import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.operand.*;
+import org.dru.agm.asm.x86.*;
+import org.dru.agm.asm.validation.AsmValidationVisitor;
+
+import java.util.*;
+
+/** One reference per operand occurrence, including repeated uses of shared AST nodes. */
+public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, AsmTarget> {
+    public enum Use { BRANCH, CALL, ADDRESS, MEMORY }
+    public record Reference(int instruction, AsmSymbol symbol, long addend, Use use) {}
+    public record Result(List<Reference> references, Set<AsmFeature> features, boolean indirectControl) {}
+
+    private final List<Reference> references = new ArrayList<>();
+    private final Set<AsmFeature> features = EnumSet.noneOf(AsmFeature.class);
+    private boolean indirect;
+    private int index;
+
+    private AsmSymbolAnalysisVisitor() {}
+
+    public static Result analyze(final AsmProgramNode program) {
+        AsmValidationVisitor.validate(program);
+        final var visitor = new AsmSymbolAnalysisVisitor();
+        program.accept(visitor, program.target());
+        return new Result(List.copyOf(visitor.references), Set.copyOf(visitor.features), visitor.indirect);
+    }
+
+    @Override
+    public Void visitInstructionNode(final AsmInstructionNode node, final AsmTarget target) {
+        final var feature = AsmInstructions.resolve(node, target).feature();
+        if (feature != null)
+            features.add(feature);
+        final var use = switch (AsmEffects.analyze(node, target).flow()) {
+            case BRANCH, JUMP -> Use.BRANCH;
+            case CALL -> Use.CALL;
+            default -> Use.ADDRESS;
+        };
+        for (final var operand : node.operands()) {
+            if (operand instanceof AsmSymbolReference ref)
+                references.add(new Reference(index, ref.symbol(), ref.addend(), use));
+            else {
+                if (use != Use.ADDRESS)
+                    indirect = true;
+                if (operand instanceof AsmMemory m && m.symbol() != null)
+                    references.add(new Reference(index, m.symbol(), m.displacement(),
+                            node.opcode() == AsmOpcode.LEA ? Use.ADDRESS : Use.MEMORY));
+            }
+        }
+        index++;
+        return null;
+    }
+}

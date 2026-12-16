@@ -1,0 +1,209 @@
+package org.dru.agm.asm.codegen.nasm;
+
+import org.dru.agm.asm.ast.*;
+import org.dru.agm.asm.instruction.AsmOpcode;
+import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.operand.*;
+import org.dru.agm.asm.validation.AsmValidationVisitor;
+import org.dru.agm.asm.x86.*;
+
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.StringJoiner;
+import java.util.regex.Pattern;
+
+import static org.dru.agm.asm.module.AsmSectionFlag.*;
+import static org.dru.agm.asm.x86.AsmRegister.RIP;
+
+/** Emits one validated NASM source file. Export names belong to the linker. */
+public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
+    private static final Pattern IDENTIFIER = Pattern.compile("[a-zA-Z_?.][a-zA-Z0-9_.$#@~?]{0,4093}");
+    private static final Pattern SECTION = Pattern.compile("[a-zA-Z_.][a-zA-Z0-9_.$]*");
+    private static final HexFormat HEX = HexFormat.of();
+    private final StringBuilder output = new StringBuilder();
+    private final AsmNasmFormat format;
+    private final AsmMode mode;
+    private AsmSection section;
+    private int nextLabel;
+
+    private AsmNasmWriterVisitor(final AsmNasmFormat format, final AsmMode mode) {
+        this.format = format;
+        this.mode = mode;
+    }
+
+    public static String generate(final AsmProgramNode program, final AsmNasmFormat format) {
+        AsmValidationVisitor.validate(program);
+        final var mode = program.target().mode();
+        if (!format.supports(mode))
+            throw new IllegalArgumentException(format + " cannot encode " + mode);
+        final var writer = new AsmNasmWriterVisitor(format, mode);
+        program.accept(writer, null);
+        return writer.output.toString();
+    }
+
+    private static String lower(final Enum<?> token) {
+        return token.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static String name(final AsmSymbol symbol) {
+        final var id = symbol.name();
+        if (!IDENTIFIER.matcher(id).matches() || id.startsWith(".."))
+            throw new IllegalArgumentException("Invalid NASM identifier: " + id);
+        // Dot-prefixed labels are module-local in AGM, independent of NASM's preceding label.
+        if (id.startsWith(".")) {
+            if (symbol.binding() != AsmBinding.LOCAL)
+                throw new IllegalArgumentException("Dot-prefixed symbol must be local: " + id);
+            return "..@local" + id;
+        }
+        // Escape NASM keywords, including register names, without changing the COFF name.
+        return "$" + id;
+    }
+
+    @Override
+    public Void visitProgramNode(final AsmProgramNode node, final Void context) {
+        output.append("bits ").append(mode.defaultAddressSize().bits()).append('\n');
+        for (final var symbol : node.symbols().symbols().values()) {
+            final var id = name(symbol);
+            if (symbol.binding() == AsmBinding.EXTERN && format == AsmNasmFormat.BIN)
+                throw new IllegalArgumentException("Flat binary cannot link external symbol " + id);
+            if (symbol.binding() != AsmBinding.LOCAL && format != AsmNasmFormat.BIN)
+                output.append(lower(symbol.binding())).append(' ').append(id).append('\n');
+        }
+        return super.visitProgramNode(node, context);
+    }
+
+    private String attributes() {
+        final var flags = section.flags();
+        if (format == AsmNasmFormat.BIN)
+            return flags.contains(UNINITIALIZED) ? "nobits" : "progbits";
+        if (flags.equals(AsmSection.TEXT.flags()))
+            return "code";
+        if (flags.equals(AsmSection.DATA.flags()))
+            return "data";
+        if (flags.equals(AsmSection.RODATA.flags()))
+            return "rdata";
+        if (flags.equals(AsmSection.BSS.flags()))
+            return "bss";
+        throw new IllegalArgumentException("Unsupported NASM COFF section attributes: " + section);
+    }
+
+    @Override
+    public Void visitSectionNode(final AsmSectionNode node, final Void context) {
+        section = node.section();
+        if (!SECTION.matcher(section.name()).matches())
+            throw new IllegalArgumentException("Invalid NASM section: " + section.name());
+        output.append("\nsection ").append(section.name()).append(' ').append(attributes()).append('\n');
+        return super.visitSectionNode(node, context);
+    }
+
+    @Override
+    public Void visitFunctionNode(final AsmFunctionNode node, final Void context) {
+        output.append(name(node.symbol())).append(":\n");
+        return super.visitFunctionNode(node, context);
+    }
+
+    @Override
+    public Void visitLabelNode(final AsmLabelNode node, final Void context) {
+        output.append(name(node.symbol())).append(":\n");
+        return null;
+    }
+
+    @Override
+    public Void visitAlignNode(final AsmAlignNode node, final Void context) {
+        final var flags = section.flags();
+        final boolean bss = flags.contains(UNINITIALIZED);
+        output.append(bss ? "    alignb " : "    align ").append(node.alignment());
+        if (!bss && !flags.contains(EXECUTE))
+            output.append(", db 0");
+        output.append('\n');
+        return null;
+    }
+
+    private static char suffix(final AsmOperandSize size) {
+        return switch (size) {
+            case BYTE -> 'b';
+            case WORD -> 'w';
+            case DWORD -> 'd';
+            case QWORD -> 'q';
+            case TWORD -> 't';
+            case OWORD -> 'o';
+        };
+    }
+
+    @Override
+    public Void visitReserveNode(final AsmReserveNode node, final Void context) {
+        output.append("    res").append(suffix(node.size())).append(' ').append(node.count()).append('\n');
+        return null;
+    }
+
+    @Override
+    public Void visitDataNode(final AsmDataNode node, final Void context) {
+        // NASM integer literals are limited to 64 bits. Preserve wider bit patterns verbatim.
+        final var size = node.size().bits() > 64 ? AsmOperandSize.BYTE : node.size();
+        final var bytes = node.bytes();
+        for (int i = 0; i < bytes.length; i += size.bytes()) {
+            if (i % 16 == 0)
+                output.append("    d").append(suffix(size)).append(' ');
+            else
+                output.append(", ");
+            output.append("0x");
+            for (int j = size.bytes() - 1; j >= 0; j--)
+                output.append(HEX.toHexDigits(bytes[i + j]));
+            if ((i + size.bytes()) % 16 == 0 || i + size.bytes() == bytes.length)
+                output.append('\n');
+        }
+        return null;
+    }
+
+    private static String offset(final String expression, final long displacement) {
+        if (expression.isEmpty())
+            return Long.toString(displacement);
+        if (displacement == 0)
+            return expression;
+        return expression + (displacement > 0 ? "+" : "") + displacement;
+    }
+
+    private static String memory(final AsmMemory m, final boolean lea, final String after) {
+        final var terms = new StringJoiner("+");
+        if (m.base() != null && m.base() != RIP)
+            terms.add(lower(m.base()));
+        if (m.index() != null)
+            terms.add(lower(m.index()) + "*" + m.scale());
+        if (m.symbol() != null)
+            terms.add(name(m.symbol()));
+        else if (m.base() == RIP)
+            terms.add(after);
+        final var prefix = m.base() == RIP ? "rel " : "";
+        return (lea ? "" : lower(m.size()) + " ") + "[" + prefix + offset(terms.toString(), m.displacement()) + "]";
+    }
+
+    @Override
+    public Void visitInstructionNode(final AsmInstructionNode node, final Void context) {
+        output.append("    ");
+        final var args = new StringJoiner(", ");
+        String after = null;
+        for (final var operand : node.operands()) {
+            args.add(switch (operand) {
+                case AsmRegister r -> lower(r);
+                case AsmImmediate i -> Long.toString(i.value());
+                case AsmSymbolReference ref -> offset(name(ref.symbol()), ref.addend());
+                case AsmMemory m -> {
+                    final var width = m.addressSizeIn(mode);
+                    if (width != mode.defaultAddressSize())
+                        output.append('a').append(width.bits()).append(' ');
+                    if (m.base() == RIP && m.symbol() == null)
+                        after = "..@after" + nextLabel++;
+                    yield memory(m, node.opcode() == AsmOpcode.LEA, after);
+                }
+                default -> throw new IllegalArgumentException("Unsupported operand: " + operand);
+            });
+        }
+        output.append(lower(node.opcode()));
+        if (args.length() > 0)
+            output.append(' ').append(args);
+        output.append('\n');
+        if (after != null)
+            output.append(after).append(":\n");
+        return null;
+    }
+}

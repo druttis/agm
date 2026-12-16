@@ -1,0 +1,6 @@
+package org.dru.agm.asm.x86;
+
+/** Instruction sets allowed by the caller. SSE2 includes SSE. */
+public enum AsmFeature {
+    X87, MMX, SSE, SSE2, CMOV
+}

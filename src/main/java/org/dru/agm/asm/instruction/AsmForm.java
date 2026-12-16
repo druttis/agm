@@ -1,0 +1,40 @@
+package org.dru.agm.asm.instruction;
+
+import org.dru.agm.asm.ast.AsmInstructionNode;
+import org.dru.agm.asm.operand.AsmMemory;
+import org.dru.agm.asm.x86.*;
+
+import java.util.List;
+import java.util.Set;
+
+/** Null feature denotes the base instruction set. */
+public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, List<AsmOperandSpec> operands) {
+    public AsmForm {
+        modes = Set.copyOf(modes);
+        operands = List.copyOf(operands);
+    }
+
+    public boolean matches(final AsmInstructionNode node, final AsmTarget target) {
+        if (opcode != node.opcode() || operands.size() != node.operands().size()
+                || !modes.contains(target.mode()) || feature != null && !target.supports(feature))
+            return false;
+        boolean rex = false;
+        boolean highByte = false;
+        for (int i = 0; i < operands.size(); i++) {
+            final var operand = node.operands().get(i);
+            if (!operands.get(i).matches(operand))
+                return false;
+            if (operand instanceof AsmRegister r) {
+                if (!r.availableIn(target))
+                    return false;
+                rex |= r.requiresRex() || r.family() == AsmRegisterFamily.GPR && r.size() == AsmOperandSize.QWORD;
+                highByte |= r.forbidsRex();
+            } else if (operand instanceof AsmMemory m) {
+                if (!m.availableIn(target))
+                    return false;
+                rex |= m.requiresRex();
+            }
+        }
+        return !(rex && highByte);
+    }
+}
