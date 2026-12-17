@@ -4,7 +4,7 @@
 
 Bygg ett gemensamt assemblerträd i Java 25 under `org.dru.agm.asm` för x86 i 16-, 32- och 64-bitarsläge. Modellera alla tre lägen från början. Håll processorläge, instruktionstillägg och utdataformat åtskilda.
 
-Trädet ska gå att bygga, validera, optimera och skriva ut som NASM direkt. NASM sköter instruktionskodning och objektfiler. MicroIR, synth, 4K-budgetar och modellträning ligger tills vidare utanför fokus.
+Trädet ska gå att bygga, validera, optimera och skriva ut som NASM direkt. NASM sköter instruktionskodning och objektfiler.
 
 ## Arbeta i projektet
 
@@ -227,43 +227,43 @@ Fas 17 använder `AsmMemoryImage` samt bytearrayer i Z3 för platt minne. Se [IN
 
 ### Fas 18 – Verifiering av kontrollflöde och loopar
 
-- [ ] Utöka emulatorn med instruktionspekare, etiketter, JMP och villkorliga hopp.
-- [ ] Följ båda grenarna vid symbolisk exekvering och låt Z3 utesluta omöjliga vägar.
-- [ ] Jämför slutläge och vald utgång för kod med flera kontrollflödesvägar, även när optimeringen ändrar etiketterna.
-- [ ] Inför gränser för exekveringssteg och antal vägar. Rapportera avbrutna kontroller som oavgjorda.
-- [ ] Verifiera loopomskrivningarna från fas 14 med gränsfall för varvantal, räknarbredd och registerberoenden. Redovisa vilka bevis som bara gäller ett begränsat antal varv.
+- [x] Utöka emulatorn med instruktionspekare, etiketter, JMP och villkorliga hopp.
+- [x] Följ båda grenarna vid symbolisk exekvering och låt Z3 utesluta omöjliga vägar.
+- [x] Jämför slutläge och vald utgång för kod med flera kontrollflödesvägar, även när optimeringen ändrar etiketterna.
+- [x] Inför gränser för exekveringssteg och antal vägar. Rapportera avbrutna kontroller som oavgjorda.
+- [x] Verifiera loopomskrivningarna från fas 14 med gränsfall för varvantal, räknarbredd och registerberoenden. Redovisa vilka bevis som bara gäller ett begränsat antal varv.
 
 ### Fas 19 – Verifiering av funktioner och anropskonventioner
 
-- [ ] Modellera CALL och RET med returadresser, stackdjup och nästlade anrop.
-- [ ] Beskriv argument, returvärden, bevarade register, stackjustering och synliga minnesändringar för Win32 cdecl och Win64.
-- [ ] Modellera externa och indirekta anrop med uttryckliga kontrakt. Rapportera oavgjort när ett nödvändigt kontrakt saknas.
-- [ ] Kontrollera inlining, outlining, svansanrop och specialiserade interna anrop mot samma externa ABI.
-- [ ] Differentialtesta alla deklarerade ingångar före och efter eliminering av oanvända funktioner.
+- [x] Modellera CALL och RET med returadresser, stackdjup och nästlade anrop.
+- [x] Beskriv argument, returvärden, bevarade register, stackjustering och synliga minnesändringar för Win32 cdecl och Win64.
+- [x] Modellera externa och indirekta anrop med uttryckliga kontrakt. Rapportera oavgjort när ett nödvändigt kontrakt saknas.
+- [x] Kontrollera inlining, outlining, svansanrop och specialiserade interna anrop mot samma externa ABI.
+- [x] Differentialtesta alla deklarerade ingångar före och efter eliminering av oanvända funktioner.
 
 ### Fas 20 – Verifiering av x87
 
-- [ ] Modellera x87-stackens åtta positioner, TOP, taggar, kontrollord och statusord.
-- [ ] Implementera laddning, lagring och grundläggande aritmetik med 80-bitars utökat format och explicit avrundning.
-- [ ] Testa precisionslägen, signerad nolla, subnormala tal, NaN, oändligheter och maskerade respektive omaskerade undantag.
-- [ ] Kontrollera symboliskt de operationer vars precision, avrundning och undantag kan återges exakt. Markera övriga som oavgjorda.
-- [ ] Jämför x87-optimeringarna från fas 11 med assemblerad referenskod och dokumentera när statusfält eller mellanavrundning får ignoreras.
+- [x] Modellera x87-stackens åtta positioner, TOP, taggar, kontrollord och statusord.
+- [x] Implementera laddning, lagring och grundläggande aritmetik med 80-bitars utökat format och explicit avrundning.
+- [x] Testa precisionslägen, signerad nolla, subnormala tal, NaN, oändligheter och maskerade respektive omaskerade undantag.
+- [x] Kontrollera symboliskt de operationer vars precision, avrundning och undantag kan återges exakt. Markera övriga som oavgjorda.
+- [x] Jämför x87-optimeringarna från fas 11 med assemblerad referenskod och dokumentera när statusfält eller mellanavrundning får ignoreras.
 
 ### Fas 21 – Verifiering av SSE, SSE2 och SIMD
 
-- [ ] Modellera XMM-register bitvis och testa bevarade respektive nollställda övre element vid skalära operationer.
-- [ ] Verifiera registerkopior, packad heltalsaritmetik och omordningar av SIMD-element med bitvektorer i Z3.
-- [ ] Modellera skalära och packade flyttalsoperationer med MXCSR, avrundningslägen, undantagsflaggor, FTZ och DAZ.
-- [ ] Kontrollera justerade och ojusterade minnesoperationer, inklusive fel vid otillåten justering.
-- [ ] Jämför skalära och vektoriserade sekvenser från fas 12 med samma indata. Testa överlappande buffertar och att osäkra omskrivningar avvisas.
+- [x] Modellera XMM-register bitvis och testa bevarade respektive nollställda övre element vid skalära operationer.
+- [x] Verifiera registerkopior, packad heltalsaritmetik och omordningar av SIMD-element med bitvektorer i Z3.
+- [x] Modellera skalära och packade flyttalsoperationer med MXCSR, avrundningslägen, undantagsflaggor, FTZ och DAZ.
+- [x] Kontrollera justerade och ojusterade minnesoperationer, inklusive fel vid otillåten justering.
+- [x] Jämför skalära och vektoriserade sekvenser från fas 12 med samma indata. Testa överlappande buffertar och att osäkra omskrivningar avvisas.
 
 ### Fas 22 – Verifierad optimeringssökning och regressionstester
 
-- [ ] Skilj i API och rapporter mellan bevisad ekvivalens, motexempel och oavgjort resultat. Ange modell, antaganden och sökgränser.
-- [ ] Återspela motexempel från Z3 i emulatorn och minimera felande instruktionsträd med bibehållen avvikelse.
-- [ ] Spara reproducerbara regressionstestfall med målarkitektur, frö, starttillstånd och berört optimeringspass.
-- [ ] Koppla verifieringen till kandidatsökningen från fas 15. Låt endast bevisade kandidater ersätta originalet i verifierat läge.
-- [ ] Jämför kandidater från superoptimeraren med SIZE, SPEED och BALANCED och redovisa kodstorlek, uppskattade cykler och verifieringstid separat.
+- [x] Skilj i API och rapporter mellan bevisad ekvivalens, motexempel och oavgjort resultat. Ange modell, antaganden och sökgränser.
+- [x] Återspela motexempel från Z3 i emulatorn och minimera felande instruktionsträd med bibehållen avvikelse.
+- [x] Spara reproducerbara regressionstestfall med målarkitektur, frö, starttillstånd och berört optimeringspass.
+- [x] Koppla verifieringen till kandidatsökningen från fas 15. Låt endast bevisade kandidater ersätta originalet i verifierat läge.
+- [x] Jämför kandidater från superoptimeraren med SIZE, SPEED och BALANCED och redovisa kodstorlek, uppskattade cykler och verifieringstid separat.
 
 ### Fas 23 – NASM-källtext och preprocessordirektiv
 
@@ -305,87 +305,3 @@ Fas 17 använder `AsmMemoryImage` samt bytearrayer i Z3 för platt minne. Se [IN
 - [ ] Erbjud förhandsgranskning med textdiff, storlek före och efter, uppskattade cykler, verifieringsstatus och överhoppade ändringar.
 - [ ] Läs in resultatet på nytt och assemblera med samma inställningar före sparning. Skriv till separat fil som standard och ersätt originalet atomiskt endast på uttrycklig begäran.
 - [ ] Testa hela flödet på exempel med flera filer, villkor, makron och kommentarer. Kontrollera att fel lämnar originalet och befintlig utfil orörda.
-
-## Historik – MicroIR
-
-Följande anteckningar gäller det tidigare högnivåträdet i `org.dru.agm.ast` och ingår inte i utvecklingsplanen för assemblerträdet.
-
-### AST och symboler
-
-Alla noder utgår från `AstNode`. Behåll det generiska visitor-kontraktet.
-
-```java
-public abstract class AstNode {
-    public abstract <R, D> R accept(final AstNodeVisitor<R, D> visitor, final D context);
-}
-```
-
-`R` är resultatet och `D` är kontexten. Använd `Void` när inget tillstånd behöver skickas med. Vi har valt bort uppdelningen i `AstExpression` och `AstStatement`. Dela implementation där strukturen motiverar det, exempelvis i `AstBinaryNode<T extends Enum<T>>`.
-
-| Nod | Betydelse |
-|---|---|
-| `AstIdentifierNode` | Ett heltals-ID. Symboltabellen hanterar namn, bindning och typ. |
-| `AstConstantNode` | Ett icke-nullvärde av typen `Object`. `getType()` använder `AstType.of(value)`. |
-| `AstScopeNode` | Medlemsåtkomst med `target` och `member`. Medlemmen slås upp i målobjektet. |
-| `AstMoveNode` | Tilldelning med `destination` och `source`. Källans värde kopieras. |
-| `AstArithmeticNode`, `AstBitwiseNode`, `AstLogicalNode` | Binära operationer med skilda operatorfamiljer och evalueringsregler. |
-| `AstMathNode` | En eller två numeriska operander. Se PROGRAMS.md för typer och avrundning. |
-| `AstUnaryNode` | `POS`, `NEG`, `NOT` och `COMPLEMENT`. |
-| `AstCastNode` | Explicit konvertering till en känd `AstType`. |
-
-För `a.b.c = d.e` räcker följande struktur. Namnen motsvarar ID 1–5.
-
-```text
-MOVE
-    SCOPE
-        SCOPE
-            ID 1
-            ID 2
-        ID 3
-    SCOPE
-        ID 4
-        ID 5
-```
-
-Positionen i `MOVE` avgör läsning och skrivning. Vi behöver inga separata `GET`, `SET` eller `Access` i AST:t. Evaluera destinationsobjektet en gång före källan. Skriv sedan värdet och returnera det tilldelade värdet. En beroendeanalys ska registrera läsningen av `a.b` även när `c` skrivs.
-
-### Typer och exekvering
-
-- Samla reglerna i `AstType` med `BOOLEAN`, `BYTE`, `SHORT`, `INT`, `LONG`, `FLOAT`, `DOUBLE` och `UNKNOWN`. Håll isär tillåten explicit konvertering, implicit promotion och förlustfri konvertering. Exempelvis kan `LONG` promoveras till `FLOAT` med precisionsförlust.
-- Följ Java-liknande numerik. Promovera `BYTE` och `SHORT` till `INT` vid aritmetik. Vid skift promoveras operanderna var för sig och vänsteroperanden avgör resultattypen.
-- Bevara mellanresultatens precision. Med `int x` och `double y` ska `y = x * 1.0f` kunna förenklas till `y = (double) (float) x`. Testa med `x = 16_777_217` för att upptäcka om någon tar bort den första avrundningen.
-- Använd `AstTypeContext` för att slå upp identifierare och medlemmar. Vid okänd typ, avstå från omskrivningar som kräver den informationen. Validera kvarvarande okända typer före typberoende kodgenerering.
-- Håll `AstEvaluatorVisitor` tillståndslös och lägg värden i `AstRuntimeContext`. Den föreslagna implementationen använder `Object[]` och nästlade kontexter. Oinitialiserade läsningar kan kasta undantag.
-- Evaluatorn är referens för korrekt beteende. Jämför typ, värde, undantag och synliga skrivningar. För typade tilldelningar måste nödvändiga konverteringar finnas före exekvering.
-
-### Optimering
-
-Kör följande pass i `AstOptimizer.optimize(root, context)`. Behåll även överlagringen utan kontext.
-
-1. Skapa en lokal `AstTypeResolverVisitor` och dela den mellan promotion och algebraisk förenkling.
-2. Kör `AstTypePromotionVisitor` en gång för att införa implicita casts. Senare pass ska bevara typerna.
-3. Kör `AstConstantFoldingVisitor` för att evaluera konstanta delträd och därefter `AstAlgebraicSimplificationVisitor` för algebraiska identiteter.
-4. Upprepa steg 3 tills `current == previous`. Undvik motriktade regler som växlar mellan två former.
-
-#### Identitet, cache och delade träd
-
-- Gör noder immutabla. Låt `withOperands()`, `withOperand()` och `withTarget()` returnera `this` när barnens referenser är oförändrade. Bygg annars om bara den ändrade vägen till roten.
-- Behåll förenklade barn även när föräldern inte kan förenklas. `x + (2 * 3)` ska bli `x + 6`.
-- Slå upp typer genom `resolver.resolve(node, context)` även rekursivt. Använd `IdentityHashMap<AstNode, AstType>` med referensidentitet. Töm cachen när bindningar eller typer ändras, även om kontextobjektet är detsamma. Dela inte en muterbar resolver globalt.
-- För strukturell likhet krävs genomtänkta `equals()` och `hashCode()`. Samma lokala ID i olika scopes kan beteckna olika symboler. Kontrollera bindningen innan uttryck slås ihop.
-- En delad nod i en DAG innebär inte automatiskt att beräkningen utförs en gång. Kodgeneratorn måste också kunna återanvända resultatet vid rätt tidpunkt.
-
-#### Regler som kräver särskild försiktighet
-
-- Bevara vänster-till-höger-ordning och kortslutning. `false && rhs` och `true || rhs` får aldrig exekvera högerledet. Bitvisa booleska operatorer evaluerar båda leden.
-- Låt heltalsdivision med noll behålla sitt fel vid exekvering. `(x / y) * 0` får inte bli `0` om `y` kan vara noll.
-- Kontrollera att läsningar är initialiserade, stabila och fria från observerbara effekter innan du tar bort eller slår ihop dem. Den tidiga hjälpfunktionen `isDiscardable()` antog att alla identifierare var säkra. Det antagandet behöver verifieras i runtime-modellen.
-- Bevara NaN, oändligheter och tecknet på noll. Undvik generella flyttalsregler för `x * 0`, `x - x` och `x + 0`. Tillåt avvikande numerik först när ett explicit mål definierar den.
-
-### Tidigare idéer för små modeller
-
-- Den ursprungliga idén var en orkestrerare för mål och planering, en mediator för kontext, kontrakt och verifiering samt specialister för Java, NASM och C++. Undersök först hur långt en gemensam modell för MicroIR når.
-- Behåll heltals-ID:n i Java och låt en separat encoder hantera lokalt omnumrerade symboler, numeriska operationer och typade konstanter. Pröva `byte[]` eller `short[]` med dokumenterade gränser och testad avkodning. Bevara full precision för literalvärden. Namntabellen kan ligga hos mediatorn.
-- Generera typkorrekta träd och spara indata, mellanliggande omskrivningar och verifierade resultat. Börja med konstantvikning och algebraisk förenkling. Håll närbesläktade uttryck i samma datamängd så att testet mäter generalisering till nya strukturer.
-- Jämför en liten decoder-transformer på prefixsekvenser med ett rekurrent grafnät som återanvänder vikter och väljer noder och omskrivningar. Låt modellen föreslå återanvändning och låt deterministisk kod kontrollera den.
-- Mät semantisk korrekthet, andel giltiga träd, förbättring mot befintliga optimerare, CPU-tid och arbetsminne. Tidigare parameterbudgetar var räkneexempel. Modellernas faktiska kapacitet återstår att mäta.

@@ -1,6 +1,8 @@
 package org.dru.agm.asm.optimization;
 
 import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.verification.*;
+import static org.dru.agm.asm.verification.AsmSymbolic.Result.*;
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.instruction.*;
 import org.dru.agm.asm.operand.*;
@@ -44,7 +46,37 @@ class AsmLoopOptimizerTest {
         return program(nodes.toArray(AsmNode[]::new));
     }
 
+    private static void verifyRewrite(final AsmProgramNode original) {
+        final var optimized = AsmOptimizer.optimizeLoops(original);
+        assertNotSame(original, optimized);
+        final var a = new AsmFlow(original);
+        final var b = new AsmFlow(optimized);
+        final var limits = new AsmFlow.Limits(128, 2);
+        assertEquals(EQUIVALENT, AsmSymbolic.verify(a, b, limits));
+        for (int seed = 0; seed < 4; seed++) {
+            final var input = AsmEmulator.State.random(seed);
+            final var expected = AsmEmulator.run(a, input, limits);
+            final var actual = AsmEmulator.run(b, input, limits);
+            assertEquals("#ret", expected.exit());
+            assertEquals(expected.exit(), actual.exit());
+            assertEquals(expected.state(), actual.state());
+        }
+    }
+
+    @Test
+    void verifyCountdownBoundaries() {
+        for (final var counter : List.of(CL, CX, ECX, RCX))
+            for (final int count : List.of(1, 4))
+                verifyRewrite(program(op(MOV, counter, new AsmImmediate(count)), new AsmLabelNode(A),
+                        op(INC, EAX), op(SUB, counter, new AsmImmediate(1)), jump(A), op(RET)));
+        final var zero = new AsmFlow(loop(0, ADDEND));
+        final var limits = new AsmFlow.Limits(128, 2);
+        assertEquals(INCONCLUSIVE, AsmSymbolic.verify(zero, zero, limits));
+        assertTrue(AsmEmulator.run(zero, AsmEmulator.State.random(1), limits).inconclusive());
+    }
+
     private static List<AsmOpcode> codes(final AsmProgramNode p) {
+        verifyRewrite(p);
         return AsmControlFlow.build(AsmOptimizer.optimizeLoops(p)).sites().stream()
                 .map(s -> s.node().opcode()).toList();
     }
@@ -62,6 +94,7 @@ class AsmLoopOptimizerTest {
     @Test
     void moveInvariantBeforeHeader() {
         final var p = loop(9, op(MOV, EDX, EBX), ADDEND);
+        verifyRewrite(p);
         assertEquals(2, AsmControlFlow.build(AsmOptimizer.optimizeLoops(p)).labels().get(A));
         final var changing = loop(9, op(MOV, EDX, EAX), ADDEND);
         assertSame(changing, AsmOptimizer.optimizeLoops(changing));
@@ -83,6 +116,8 @@ class AsmLoopOptimizerTest {
     void fuseOnlyIndependentLoops() {
         assertEquals(List.of(MOV, ADD, ADD, SUB, JNZ, RET), codes(pair(op(ADD, EDX, ECX))));
         final var dependent = pair(op(ADD, DL, AL));
+        assertEquals(DIFFERENT, AsmSymbolic.verify(new AsmFlow(dependent),
+                new AsmFlow(loop(8, ADDEND, op(ADD, DL, AL))), new AsmFlow.Limits(128, 1)));
         assertSame(dependent, AsmOptimizer.optimizeLoops(dependent));
     }
 

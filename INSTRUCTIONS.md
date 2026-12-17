@@ -251,6 +251,145 @@ Gradle hämtar Z3 via z3-turnkey. Den symboliska modellen söker ett ingångstil
 
 `AsmSuperoptimizer.discover` tar högst sex instruktioner. Sökbudgeten anger maximalt antal kandidater. Sökningen testar kortare sekvenser med noll, en eller två instruktioner från ursprungliga register och literaler samt 0, 1 och −1. Tolv konkreta tillstånd filtrerar kandidater innan Z3 kontrollerar dem. `Rule.apply` återanvänder ett verifierat mönster med exakt samma operander och mål. Sökningen minimerar instruktionsantal inom den undersökta mängden. Kodstorlek och cykler bedöms separat i fas 15.
 
+## Kontrollflöde och loopar (fas 18)
+
+`AsmFlow` läser en platt textsektion från första instruktionen. Etiketter kostar inga steg. Direkta hopp går till definierade etiketter utan tillägg. Övriga instruktioner följer `AsmSequence`, inklusive `IMUL reg, reg, imm`. Ett hopp som kräver en odefinierad flagga ger oavgjort.
+
+```java
+final var before = new AsmFlow(program);
+final var after = new AsmFlow(AsmOptimizer.optimizeLoops(program));
+final var limits = new AsmFlow.Limits(128, 2);
+final var execution = AsmEmulator.run(before, AsmEmulator.State.random(42), limits);
+final var result = AsmSymbolic.verify(before, after, limits);
+```
+
+Ange vid behov `new AsmFlow(program, Map.of(label, "klar"))` på båda sidor med respektive etikett. Exekveringen stannar före instruktionen på den platsen. Samma logiska namn identifierar samma utgång. Automatiska utgångar är sektionsslut (`#end`), vanlig RET (`#ret`, före stackåtkomst) och minnesfel (`#fault`). Jämförelsen omfattar utgång, register, flaggor, hela minnet och eventuellt fel. Stegantalet får skilja sig.
+
+Steggränsen gäller per väg. Väggränsen gäller per program och räknar avslutade och återstående möjliga vägar, inklusive minnesfel. Emulatorn följer en väg och anger `execution.inconclusive()` vid avbrott. Z3 utesluter omöjliga grenar. Överskriden budget eller okänt lösarsvar ger `INCONCLUSIVE`. `DIFFERENT` innebär att det finns en avvikelse och `EQUIVALENT` kräver fullständig täckning inom gränserna.
+
+`AsmLoopOptimizerTest` verifierar konkreta loopformer för alla modellerade ingångsvärden med högst 128 steg och två vägar. Utrullning testas för 1 och 4 varv med 8-, 16-, 32- och 64-bitarsräknare samt 3 varv med ECX. Fusion och villkorsflytt testas för 8 varv, invariantflytt och ersättning av multiplikation för 9. Bevisen gäller dessa fasta varvantal. Startvärdet noll i en eftertestad ECX-loop innebär omslag och ger oavgjort inom budgeten.
+
+## Funktioner och anropskonventioner (fas 19)
+
+`AsmFunctionVerifier` använder programmets validerade kontrollflödesgraf. Ange extra lokala ingångar på samma sätt som för fas 13. Verifieraren tar dessutom med alla globala funktioner och kontrollerar att deras exportalias finns kvar.
+
+```java
+final var abi = AsmAbi.WIN64;
+final var verifier = new AsmFunctionVerifier(program, abi);
+final var entries = Set.<AsmSymbol>of();
+final var optimized = AsmOptimizer.optimizeFunctions(program, entries);
+final var input = abi.enter(AsmEmulator.State.random(42), 0x10000, 7, 11);
+final var tests = verifier.differential(optimized, entries, List.of(input),
+        AsmFunctionVerifier.Contracts.NONE, 128, 256);
+final var proofs = verifier.verifyRegisters(optimized, entries, 128);
+```
+
+Modellen gäller heltalsargument och ett returvärde av maskinordets bredd. `enter` tar anroparens stackpekare omedelbart före CALL och placerar en yttre returadress på stacken. Övriga register och minnesceller kommer från indata.
+
+| ABI | Argument vid inträde | Resultat | Bevarade register | Stack före CALL |
+| --- | --- | --- | --- | --- |
+| Win32 cdecl | Från [ESP+4] i steg om 4 byte | EAX | EBX, EBP, ESI, EDI | 4-bytejusterad, anroparen tar bort argumenten |
+| Win64 | RCX, RDX, R8, R9 och sedan från [RSP+40] i steg om 8 byte | RAX | RBX, RBP, RSI, RDI, R12–R15 | 16-bytejusterad med 32 byte reserverade för registerargument |
+
+`run` följer en konkret väg. CALL sparar nästa instruktionsindex i minnet. RET kräver rätt stackdjup och returadress och återställer anroparens stackpekare. Yttersta adressen är −1. Adresserna är abstrakta och förutsätter att koden inte använder maskinkodens layout. Anrop inom modulen får använda privata konventioner enligt fas 13. Vid yttre retur och kontrakterade anrop kontrolleras bevarade register. RET med argumentrensning uppfyller inte dessa ABI-villkor.
+
+`Contracts` kopplar externa symboler och indirekta måladresser till var sin deterministisk `AsmSequence` för samma mål. Sekvensen beskriver alla register-, flagg- och minneseffekter från anropets inträde fram till en implicit RET. Den körs som ett steg med CALL. Externa och indirekta anrop kräver rätt stackjustering och utrymme för Win64:s registerargument. Saknat kontrakt, okänd instruktion eller slut på steg ger `INCONCLUSIVE`.
+
+`differential` jämför returvärde och minnesändringar för varje indata. Undantag är Win64:s reserverade 32 byte och det uttryckligen angivna privata området direkt under ingångens stackpekare (256 byte i exemplet). Välj bara ett område som anroparen tillåter funktionen att skriva över. Volatila register utöver resultatet och aritmetiska flaggor får ändras. `MATCH` gäller testade indata. Olika fel ger `DIFFERENT`, samma minnesfel ger oavgjort och felaktig retur eller brutet registerkontrakt ger `INVALID_ABI`.
+
+`verifyRegisters` använder Z3 för registerkod med direkta anrop, hopp och returer. Beviset kräver lika returvärde och att båda funktionerna bevarar ABI-register för alla ingångsvärden. Returstacken antas privat, tillräckligt stor och felfri. Villkorliga grenar, synlig stackåtkomst, minnesoperander och kontrakterade anrop ger oavgjort i denna kontroll. De kan testas konkret. Flyttal, SIMD och undantagsavveckling ingår inte.
+
+## Verifiering av x87 (fas 20)
+
+`AsmFloat80` lagrar 16 tecken- och exponentbitar och en 64-bitars signifikand med explicit heltalsbit. `AsmX87Emulator.State` innehåller åtta fysiska platser. `st(i)` räknar från TOP medan `tag(i)` använder fysiskt index. En tom plats har inget observerbart värde. Kontrollordet 0x037f ger 64 signifikanta bitar, avrundning till närmaste jämna vid lika avstånd och maskerade undantag.
+
+```java
+final var initial = AsmX87Emulator.State.empty(0x037f);
+final var input = new AsmEmulator.State(Collections.nCopies(16, 0L), Map.of());
+final var execution = AsmX87Emulator.run(program, initial, input);
+final var optimized = AsmOptimizer.optimizeX87(program, 0);
+final var proof = AsmX87Symbolic.verify(program, optimized, 0,
+        AsmX87Symbolic.Observation.IGNORE_STATUS);
+```
+
+Använd en platt sektion med x87-instruktioner utan RET. Emulatorn stöder FLD, FLD1, FLDZ, FST, FSTP, FILD, FISTP, FXCH, FABS, FCHS och de fyra räknesätten inklusive omvända former och pop. Adresser beräknas från indataregistren utan relokeringar. Minnet är little-endian. Beräkningar använder exakta heltalsbråk före avrundning till 24, 53 eller 64 signifikanta bitar med utökat exponentområde. Kontrollordets RC väljer närmaste jämna, nedåt, uppåt eller mot noll. Lagring till DWORD och QWORD avrundar separat till målformatet. Ett efterföljande FLD kan därför ändra resultatet jämfört med att behålla det utökade värdet. Behåll mellanavrundningen om dess effekt på värden och observerade undantag inte har uteslutits.
+
+`EXCEPTION` stoppar vid instruktionen som utlöser ett omaskerat undantag. `completed` räknar föregående färdiga instruktioner. Vissa undantag lämnar redan ett resultat. Modellen simulerar inte senare leverans via FWAIT eller en undantagshanterare. `MEMORY_FAULT` anger nekad byteåtkomst. Omaskerade exponentfel med registerresultat, reserverad precisionskod vid aritmetik och instruktioner utanför urvalet ger `INCONCLUSIVE`. Statusmodellen omfattar TOP, undantagsflaggor, stackfel, ES/B och C1. Odefinierade villkorsbitar, instruktions- och datapekare används inte som bevis. Se [Intel SDM, volym 1, kapitel 8](https://www.intel.com/content/dam/support/us/en/documents/processors/pentium4/sb/25366521.pdf#page=255) och [FLD vid omaskerade subnormala operander](https://www.felixcloutier.com/x86/fld.html).
+
+Z3 jämför 80-bitarsvärden på en sammanhängande ingångsstack med känt djup, maskerade undantag och oförändrat kontrollord. Stöd finns för registerkopior, stackändringar, FLD1, FLDZ, FXCH och teckenoperationer. `STATUS` jämför även C1. Välj `IGNORE_STATUS` bara om ingen senare kod observerar skillnaden i status. Då tillåts även skrivningar till giltigt, skrivbart minne när adressuttryck, format, ordning och källvärden före avrundning bevisligen är lika. Olika källvärden kan avrundas lika och ger därför oavgjort. Minnesläsningar, generell aritmetik och okänt eller ogiltigt stackläge ger också oavgjort.
+
+På Windows x64 kör `AsmX87NativeTest` fasta testprogram från originalträdet, `optimizeX87` och `AsmX87Planner.lower`. NASM och Microsofts x64-länkare bygger en tillfällig DLL. Ange vid behov sökvägen till link.exe i `MSVC_LINK`. Testet använder Java FFM, sparar och återställer x87-tillståndet och kör med maskerade undantag. Det jämför 80-bitarsvärden, lagrade 32- och 64-bitarsresultat, TOP och undantagsflaggor med modellen. C1 får skilja när sista poppen försvinner. På andra plattformar hoppas detta test över.
+
+## Verifiering av SSE och SSE2 (fas 21)
+
+`AsmSimdEmulator.State` kombinerar heltalsmodellens register, flaggor och minne med 16 XMM-platser och MXCSR. Varje plats är ett positivt eller nollvärdigt `BigInteger` på högst 128 bitar. Element noll ligger i de lägsta bitarna. Instruktionstabellen begränsar vilka register som får användas för valt mål. Standardvärdet för MXCSR är 0x1f80.
+
+```java
+final var input = AsmSimdEmulator.State.random(137);
+final var packed = AsmOptimizer.vectorize(program);
+final var check = AsmSimdEmulator.compare(program, packed, input);
+final var execution = AsmSimdEmulator.run(packed, input);
+final var proof = AsmSimdSymbolic.verify(registerProgram, AsmSimdOptimizer.optimize(registerProgram));
+```
+
+Använd en platt sektion med raka instruktioner. `compare` jämför samtliga register, flaggor, minne, MXCSR och eventuella fel för angivna indata. `MATCH` kan även innebära att båda körningarna stannade med samma fel. Kontrollera `execution.outcome()` för att se om programmet slutfördes. Saknat stöd ger `INCONCLUSIVE`. Z3 kontrollerar alla ingångsvärden för registerkopior, MOVD/MOVQ, bitoperationer, packad heltalsaritmetik samt SHUFPS, SHUFPD och PSHUFD. Minnesoperander och flyttalsberäkningar ger oavgjort i den symboliska modellen.
+
+MOVSS och MOVSD mellan register behåller destinationens övre bitar. Laddning från minne nollställer dem. MOVAPS, MOVAPD, MOVDQA och packade beräkningar direkt mot minnet kräver 16-bytejustering i modellen. MOVUPS, MOVUPD och MOVDQU tillåter ojusterade adresser. `ALIGNMENT_FAULT` skiljs från `MEMORY_FAULT`. Ett fel vid skrivning lämnar hela destinationen orörd. Platt minne, adresser utan relokering och samma buffertvillkor som i fas 12 förutsätts vid vektorisering.
+
+Flyttalsmodellen stöder skalär och packad addition, subtraktion, multiplikation, division, kvadratrot, minimum och maximum samt skalära COMI- och UCOMI-jämförelser. Avrundning sker direkt till binary32 eller binary64. DAZ behandlar subnormala indata som signerad nolla. FTZ påverkar små resultat när underflöde är maskerat. Flaggorna ackumuleras i MXCSR. Vid omaskerat undantag stannar körningen med `SIMD_EXCEPTION` före skrivning till destinationen. Modellen kör ingen undantagshanterare. Se [Intel SDM, volym 1, avsnitt 11.5](https://cdrdv2-public.intel.com/789574/253665-sdm-vol-1.pdf#page=282).
+
+`AsmSimdTest` jämför fas 12:s sekvenser med båda laddningsmönstren och visar varför ett överlappande utdataområde kan ändra nästa skalära läsning. På Windows x64 jämför `AsmSimdNativeTest` resultatbitar och MXCSR med assemblerad kod för 28 flyttalsinstruktioner under alla fyra avrundningslägen med FTZ och DAZ var för sig på och av. Testet använder samma verktyg som x87-testet och återställer värdtrådens MXCSR. Hårdvarutestet kör endast maskerade undantag. Omaskerade undantag och minnesfel testas i Java.
+
+## Verifierad sökning och regressioner (fas 22)
+
+`AsmVerification.check(original, candidate, limits)` kontrollerar två program för samma mål. `summary()` redovisar modell, antaganden, mål, gränser, orsak och verifieringstid. Modellen omfattar fas 18:s platta heltalskod med en ingång, lokala etiketter och RET som utgång. Alla heltalsregister, aritmetiska flaggor inklusive definierbarhet, minnesbyte, minnesfel och vald utgång observeras. Inga stackbyte antas privata.
+
+| Utfall | Innebörd |
+| --- | --- |
+| `PROVED` | Alla möjliga vägar täcktes och Z3 fann ingen möjlig avvikelse (UNSAT). |
+| `COUNTEREXAMPLE` | Z3 fann en avvikelse (SAT) och emulatorn reproducerade den med samma indata. `counterexample()` innehåller starttillståndet. |
+| `INCONCLUSIVE` | Exempelvis saknat modellstöd, odefinierat villkor, avbruten utforskning, okänt lösarsvar eller misslyckad återspelning. |
+
+```java
+final var limits = new AsmFlow.Limits(128, 16);
+final var verified = AsmOptimizationSearch.searchVerified(program, AsmOptimizationGoal.BALANCED,
+        AsmProcessor.SKYLAKE, AsmNasmFormat.BIN, 8, limits);
+final var optimized = verified.search().program();
+System.out.println(verified.summary());
+```
+
+Varje förslag från fas 15 jämförs med trädet vid omgångens början. Ett lägre kostnadsvärde enligt valt mål och `PROVED` krävs för att ersätta det hittills bästa trädet. `trials()` innehåller även avvisade förslag. `accepted` anger att förslaget blev bäst när det prövades. Det kan ersättas senare. Ett program utanför modellens stöd, till exempel en hel modul med publika funktioner, behålls. De separata verifierarna för funktioner, x87 och SIMD aktiveras inte automatiskt. Den ursprungliga `search` kör fortfarande utan beviskrav.
+
+Gränserna gäller per program med steg per väg och totalt antal vägar enligt fas 18. Varje Z3-fråga har tre sekunders tidsgräns. `verificationNanos()` mäter kontrollen inklusive eventuell återspelning. NASM, kostnadsberäkning och superoptimerarens konkreta förfilter ingår inte i tiden.
+
+### Återspela och minimera
+
+För ett motexempel i sökningen ger `trial.regression(seed)` båda träden, namnet på passet, fröet som anroparen anger och det faktiska starttillståndet. Z3-modellen ger ingångsregister och flaggor samt initialvärden och rättigheter på berörda adresser. Fröet beskriver testets ursprung. Återspelningen använder de lagrade värdena.
+
+```java
+final var test = trial.regression(seed);
+final var reduced = test.minimize();
+reduced.save(path);
+final var replay = AsmRegression.load(path).replay();
+if (replay.complete())
+    System.out.println(replay.difference());
+```
+
+Minimeringen tar bort en nod i taget tills ingen sådan borttagning längre behåller samma första avvikelse, inklusive båda observerade värdena. Hoppmål måste fortfarande vara definierade. `minimize()` krymper de två sparade träden oberoende. `minimize(AsmOptimizer::optimize)` krymper indata och kör om angivet pass efter varje ändring. Resultatet är lokalt minimalt. En avbruten körning räknas aldrig som en reproducerad avvikelse.
+
+Filerna använder versionerade UTF-8-properties med typade operander, mål och tillägg, gränser, pass, frö, båda träden, register, flaggor och gles minnesbild. `save` skapar en ny fil och skriver inte över befintliga fall. Se `src/test/resources/verification/eax-self-move.properties` för ett avsiktligt felaktigt förslag som jämförs med dagens optimerare.
+
+### Jämförelse av superoptimerarens kandidater
+
+```java
+final var comparison = AsmSuperoptimizer.compare(AsmSequence.from(program), 256,
+        AsmProcessor.SKYLAKE, AsmNasmFormat.BIN, limits);
+System.out.println(comparison.summary());
+final var smallest = comparison.selected().get(AsmOptimizationGoal.SIZE);
+```
+
+Använd en anonym registersekvens med högst sex instruktioner. `enumerated()` räknar även förslag som föll bort i de tolv konkreta proven. `candidates()` innehåller de återstående förslagen med NASM-byte, uppskattade cykler, verifieringstid och utfall. SIZE, SPEED och BALANCED delar mätningar och bevis och väljer var för sig mot originalets kostnad. Verifieringstiden påverkar inte rangordningen. Om inget bevisat förslag förbättrar målet behålls indata.
+
 ## Verifiering
 
-Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Ingen genererad maskinkod körs. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.
+Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

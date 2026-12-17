@@ -1,6 +1,7 @@
 package org.dru.agm.asm.optimization;
 
 import org.dru.agm.asm.analysis.*;
+import org.dru.agm.asm.verification.*;
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.instruction.*;
 import org.dru.agm.asm.operand.*;
@@ -25,6 +26,18 @@ class AsmCostTest {
 
     private static AsmProgramNode chain() {
         return program(op(IMUL, RAX, RBX), op(MOV, RCX, RAX), op(MOV, RDX, R8), op(NOT, RDX), op(RET));
+    }
+
+    @Test
+    void rejectCheaperCandidateWithReplayedCounterexample() {
+        final var original = program(op(MOV, EAX, EAX), op(RET));
+        final var candidate = program(op(RET));
+        final var trial = AsmOptimizationSearch.Trial.evaluate(1, "unsafe-deletion", original, candidate,
+                new AsmOptimizationSearch.Cost(1, 1), new AsmOptimizationSearch.Cost(3, 2),
+                SIZE, new AsmFlow.Limits(2, 1));
+        assertFalse(trial.accepted());
+        assertEquals(AsmVerification.Verdict.COUNTEREXAMPLE, trial.verification().verdict());
+        assertTrue(trial.regression(42).replay().difference().isPresent());
     }
 
     @Test
@@ -124,5 +137,9 @@ class AsmCostTest {
         assertTrue(small.selected().bytes() <= small.original().bytes());
         assertTrue(fast.selected().cycles() < fast.original().cycles());
         assertTrue(fast.selected().bytes() > small.selected().bytes());
+        final var verified = AsmOptimizationSearch.searchVerified(p, SPEED, ZEN5, AsmNasmFormat.BIN,
+                4, new AsmFlow.Limits(16, 1));
+        assertEquals(fast.selected(), verified.search().selected());
+        assertTrue(verified.trials().stream().anyMatch(t -> t.accepted() && t.pass().equals("optimizeLoops")));
     }
 }

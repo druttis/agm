@@ -18,6 +18,10 @@ public record AsmSequence(AsmTarget target, List<AsmInstructionNode> code) {
         for (final var n : code) {
             AsmInstructions.resolve(n, target);
             switch (n.opcode()) {
+                case IMUL -> {
+                    if (n.operands().size() != 3 || !(n.operands().get(1) instanceof AsmRegister))
+                        throw new IllegalArgumentException("Expected IMUL register, register, immediate");
+                }
                 case NOP, MOV, LEA, PUSH, POP, NOT, NEG, INC, DEC, ADD, SUB, AND, OR, XOR, CMP, TEST -> { }
                 default -> throw new IllegalArgumentException("Unsupported opcode " + n.opcode());
             }

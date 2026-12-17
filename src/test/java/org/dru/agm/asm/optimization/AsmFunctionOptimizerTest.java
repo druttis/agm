@@ -1,6 +1,8 @@
 package org.dru.agm.asm.optimization;
 
 import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.verification.*;
+import static org.dru.agm.asm.verification.AsmFunctionVerifier.*;
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.instruction.*;
 import org.dru.agm.asm.operand.*;
@@ -43,6 +45,26 @@ class AsmFunctionOptimizerTest {
         return AsmControlFlow.build(p).sites().stream().map(AsmControlFlow.Site::node).toList();
     }
 
+    private static AsmProgramNode checked(final AsmProgramNode p, final Set<AsmSymbol> additional) {
+        final var result = AsmOptimizer.optimizeFunctions(p, additional);
+        assertNotSame(p, result);
+        final var verifier = new AsmFunctionVerifier(p, AsmAbi.WIN64);
+        final var inputs = new ArrayList<AsmEmulator.State>();
+        for (int i = 0; i < 12; i++)
+            inputs.add(AsmAbi.WIN64.enter(AsmEmulator.State.random(i), 0x10000));
+        final var concrete = verifier.differential(result, additional, inputs, Contracts.NONE, 64, 256);
+        final var symbolic = verifier.verifyRegisters(result, additional, 64);
+        final var expected = new HashSet<>(additional);
+        expected.add(MAIN);
+        assertEquals(expected, concrete.keySet());
+        assertEquals(expected, symbolic.keySet());
+        expected.forEach(entry -> {
+            assertEquals(Comparison.MATCH, concrete.get(entry));
+            assertEquals(AsmSymbolic.Result.EQUIVALENT, symbolic.get(entry));
+        });
+        return result;
+    }
+
     @Test
     void recursiveClobbersReachFixedPoint() {
         final var p = program(fn(MAIN, call(F), END), fn(F, call(G), END),
@@ -67,7 +89,7 @@ class AsmFunctionOptimizerTest {
     void inlineAndPruneUnreachableCycle() {
         final var add = op(ADD, EAX, ECX);
         final var p = program(fn(MAIN, call(F), END), fn(F, add, END), fn(G, call(G), END));
-        final var result = AsmOptimizer.optimizeFunctions(p, Set.of());
+        final var result = checked(p, Set.of());
         assertEquals(List.of(add, END), code(result));
         assertEquals(Set.of(MAIN.name()), result.symbols().symbols().keySet());
         assertEquals(p.symbols().exports(), result.symbols().exports());
@@ -80,7 +102,7 @@ class AsmFunctionOptimizerTest {
             final var kill = op(MOV, ECX, new AsmImmediate(0));
             final var p = program(fn(MAIN, op(MOV, ECX, source), call(F), kill, END),
                     fn(F, op(MOV, EAX, ECX), END));
-            final var result = code(AsmOptimizer.optimizeFunctions(p, Set.of()));
+            final var result = code(checked(p, Set.of()));
             assertEquals(3, result.size());
             assertEquals(List.of(EAX, source), result.getFirst().operands());
             assertSame(kill, result.get(1));
@@ -102,7 +124,7 @@ class AsmFunctionOptimizerTest {
     void tailJumpToLongLeaf() {
         final var add = op(ADD, EAX, ECX);
         final var p = program(fn(MAIN, call(F), END), fn(F, add, add, add, add, END));
-        final var result = code(AsmOptimizer.optimizeFunctions(p, Set.of()));
+        final var result = code(checked(p, Set.of()));
         assertEquals(JMP, result.getFirst().opcode());
         assertSame(add, result.get(1));
     }
@@ -130,7 +152,7 @@ class AsmFunctionOptimizerTest {
         final var add = op(ADD, EAX, ECX);
         final var p = program(fn(MAIN, add, add, add, add, add, add, END),
                 fn(F, add, add, add, add, add, add, END));
-        final var result = AsmOptimizer.optimizeFunctions(p, Set.of(F));
+        final var result = checked(p, Set.of(F));
         assertEquals(3, result.symbols().symbols().size());
         assertEquals(9, code(result).size());
         assertEquals(code(result).getFirst().operands(), code(result).get(1).operands());

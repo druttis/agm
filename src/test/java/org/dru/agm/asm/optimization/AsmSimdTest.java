@@ -5,6 +5,8 @@ import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.instruction.*;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.x86.*;
+import org.dru.agm.asm.verification.*;
+import org.dru.agm.asm.verification.AsmSimdEmulator.Comparison;
 
 import java.util.*;
 
@@ -48,6 +50,11 @@ class AsmSimdTest {
 
     private static AsmProgramNode rows(final boolean single, final boolean aligned,
                                        final boolean twoLoads, final int output) {
+        return rows(single, aligned, twoLoads, output, single ? ADDSS : ADDSD);
+    }
+
+    private static AsmProgramNode rows(final boolean single, final boolean aligned,
+                                       final boolean twoLoads, final int output, final AsmOpcode arithmetic) {
         final var nodes = new ArrayList<AsmNode>();
         if (aligned)
             nodes.add(op(AND, RAX, new AsmImmediate(-16)));
@@ -58,7 +65,7 @@ class AsmSimdTest {
             final var rhs = new AsmMemory(size, RAX, 16 + i);
             if (twoLoads)
                 nodes.add(op(mov, XMM1, rhs));
-            nodes.add(op(single ? ADDSS : ADDSD, XMM0, twoLoads ? XMM1 : rhs));
+            nodes.add(op(arithmetic, XMM0, twoLoads ? XMM1 : rhs));
             nodes.add(op(mov, new AsmMemory(size, RAX, output + i), XMM0));
         }
         return program(nodes.toArray(AsmNode[]::new));
@@ -85,5 +92,48 @@ class AsmSimdTest {
     void rejectLoopCarriedDependency() {
         final var p = rows(true, true, true, 4);
         assertSame(p, AsmVectorizer.vectorize(p));
+    }
+
+    @Test
+    void compareVectorizedOutputRegistersAndExceptions() {
+        for (final var arithmetic : List.of(ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS,
+                ADDSD, SUBSD, MULSD, DIVSD, MINSD, MAXSD)) {
+            final boolean single = switch (arithmetic) {
+                case ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS -> true;
+                default -> false;
+            };
+            for (final boolean twoLoads : List.of(true, false)) {
+                final var original = rows(single, !twoLoads, twoLoads, 32, arithmetic);
+                final var packed = AsmOptimizer.vectorize(original);
+                assertNotSame(original, packed);
+                assertSame(packed, AsmOptimizer.vectorize(packed));
+                for (int seed = 0; seed < 16; seed++) {
+                    final var state = AsmSimdEmulator.State.random(seed);
+                    final int csr = AsmSimdEmulator.DEFAULT_MXCSR | (seed & 7) << 13 | (seed & 8) << 3;
+                    final var input = new AsmSimdEmulator.State(state.cpu(), state.xmm(), csr);
+                    assertEquals(AsmSimdEmulator.Outcome.COMPLETE, AsmSimdEmulator.run(original, input).outcome());
+                    assertEquals(Comparison.MATCH, AsmSimdEmulator.compare(original, packed, input),
+                            arithmetic + " seed " + seed);
+                }
+            }
+        }
+    }
+
+    @Test
+    void overlapMakesTheNextScalarReadDependOnThePreviousStore() {
+        final var original = rows(true, false, true, 4);
+        assertSame(original, AsmOptimizer.vectorize(original));
+        final var unsafe = program(op(MOVUPS, XMM0, new AsmMemory(AsmOperandSize.OWORD, RAX, 0)),
+                op(MOVUPS, XMM1, new AsmMemory(AsmOperandSize.OWORD, RAX, 16)), op(ADDPS, XMM0, XMM1),
+                op(MOVSS, XMM1, new AsmMemory(AsmOperandSize.DWORD, RAX, 28)),
+                op(MOVUPS, new AsmMemory(AsmOperandSize.OWORD, RAX, 4), XMM0),
+                op(MOVSS, XMM0, new AsmMemory(AsmOperandSize.DWORD, RAX, 16)));
+        final var memory = AsmMemoryImage.ZERO.map(0, new byte[]{0, 0, (byte) 128, 63}, true, true);
+        final var cpu = new AsmEmulator.State(Collections.nCopies(16, 0L), Map.of(), memory, null);
+        final var input = new AsmSimdEmulator.State(cpu, AsmSimdEmulator.State.random(42).xmm(),
+                AsmSimdEmulator.DEFAULT_MXCSR);
+        assertEquals(Comparison.DIFFERENT, AsmSimdEmulator.compare(original, unsafe, input));
+        assertEquals(63, AsmSimdEmulator.run(original, input).state().cpu().memory().at(11).value());
+        assertEquals(0, AsmSimdEmulator.run(unsafe, input).state().cpu().memory().at(11).value());
     }
 }

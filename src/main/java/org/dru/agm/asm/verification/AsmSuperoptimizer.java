@@ -4,8 +4,12 @@ import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.instruction.*;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.x86.*;
+import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
+import org.dru.agm.asm.optimization.*;
+import org.dru.agm.asm.optimization.AsmOptimizationSearch.Cost;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 import static org.dru.agm.asm.instruction.AsmOpcode.*;
 
@@ -82,6 +86,74 @@ public final class AsmSuperoptimizer {
     }
 
     public static Optional<Rule> discover(final AsmSequence input, final int budget) {
+        final var rules = new ArrayList<Rule>();
+        enumerate(input, budget, candidate -> {
+            if (!AsmSymbolic.equivalent(input, candidate))
+                return false;
+            rules.add(new Rule(input, candidate));
+            return true;
+        });
+        return rules.stream().findFirst();
+    }
+
+    public record Candidate(AsmSequence sequence, Cost cost, AsmVerification verification) {}
+
+    public record Comparison(AsmSequence input, Cost original, AsmProcessor cpu, AsmNasmFormat format,
+                             int budget, int enumerated, AsmFlow.Limits limits, List<Candidate> candidates,
+                             Map<AsmOptimizationGoal, AsmSequence> selected) {
+        public Comparison {
+            candidates = List.copyOf(candidates);
+            selected = Map.copyOf(selected);
+        }
+
+        public String summary() {
+            final var text = new StringJoiner(System.lineSeparator());
+            text.add(cpu + " " + format + " " + input.target() + " enumerated=" + enumerated
+                    + "/" + budget + " limits=" + limits);
+            text.add("original bytes=" + original.bytes() + " cycles=" + original.cycles());
+            for (int i = 0; i < candidates.size(); i++) {
+                final var row = candidates.get(i);
+                text.add("candidate " + i + " bytes=" + row.cost.bytes() + " cycles=" + row.cost.cycles()
+                        + " " + row.verification.summary());
+            }
+            final var sequences = candidates.stream().map(Candidate::sequence).toList();
+            for (final var goal : AsmOptimizationGoal.values()) {
+                final var index = sequences.indexOf(selected.get(goal));
+                text.add(goal + " " + (index < 0 ? "original" : "candidate " + index));
+            }
+            return text.toString();
+        }
+    }
+
+    /** Measure each survivor once, then use the same proofs and costs for all goals. */
+    public static Comparison compare(final AsmSequence input, final int budget, final AsmProcessor cpu,
+                                     final AsmNasmFormat format, final AsmFlow.Limits limits) {
+        Objects.requireNonNull(limits);
+        final var candidates = new ArrayList<Candidate>();
+        final var original = input.program();
+        final int count = enumerate(input, budget, candidate -> {
+            final var program = candidate.program();
+            final var proof = AsmVerification.check(original, program, limits);
+            candidates.add(new Candidate(candidate, Cost.measure(program, cpu, format), proof));
+            return false;
+        });
+        final var baseline = Cost.measure(original, cpu, format);
+        final var selected = new EnumMap<AsmOptimizationGoal, AsmSequence>(AsmOptimizationGoal.class);
+        for (final var goal : AsmOptimizationGoal.values()) {
+            var best = baseline;
+            selected.put(goal, input);
+            for (final var candidate : candidates) {
+                if (candidate.verification.verdict() == AsmVerification.Verdict.PROVED
+                        && candidate.cost.betterThan(best, goal)) {
+                    selected.put(goal, candidate.sequence);
+                    best = candidate.cost;
+                }
+            }
+        }
+        return new Comparison(input, baseline, cpu, format, budget, count, limits, candidates, selected);
+    }
+
+    private static int enumerate(final AsmSequence input, final int budget, final Predicate<AsmSequence> stop) {
         for (final var node : input.code())
             if (node.opcode() == PUSH || node.opcode() == POP || node.opcode() == LEA
                     || node.operands().stream().anyMatch(AsmMemory.class::isInstance))
@@ -89,7 +161,7 @@ public final class AsmSuperoptimizer {
         if (budget <= 0 || input.code().size() > 6)
             throw new IllegalArgumentException("Expected a positive budget and at most six instructions");
         if (input.code().isEmpty())
-            return Optional.empty();
+            return 0;
         final var alphabet = alphabet(input);
         final var samples = new ArrayList<AsmEmulator.State>();
         for (int i = 0; i < 12; i++)
@@ -108,9 +180,9 @@ public final class AsmSuperoptimizer {
             for (int j = 0; j < samples.size(); j++)
                 if (!expected.get(j).equals(AsmEmulator.run(candidate, samples.get(j))))
                     continue candidates;
-            if (AsmSymbolic.equivalent(input, candidate))
-                return Optional.of(new Rule(input, candidate));
+            if (stop.test(candidate))
+                return i + 1;
         }
-        return Optional.empty();
+        return Math.min(count, budget);
     }
 }

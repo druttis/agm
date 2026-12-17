@@ -67,7 +67,7 @@ public final class AsmEmulator {
         regs.set(r.index(), preserved | ((value & bits) << r.bitOffset()));
     }
 
-    private static long address(final AsmMemory m, final AsmMode mode, final List<Long> regs) {
+    static long address(final AsmMemory m, final AsmMode mode, final List<Long> regs) {
         return (read(regs, m.base()) + read(regs, m.index()) * m.scale() + m.displacement())
                 & mask(m.addressSizeIn(mode).bits());
     }
@@ -92,6 +92,40 @@ public final class AsmEmulator {
         addresses.addAll(y.memory.cells().keySet());
         return addresses.stream().allMatch(p -> Long.compareUnsigned(p - (sp - privateBytes), privateBytes) < 0
                 || x.memory.at(p).equals(y.memory.at(p)));
+    }
+
+    /** Incomplete executions expose the last state for diagnostics only. */
+    public record Execution(State state, String exit, int steps) {
+        public boolean inconclusive() {
+            return exit.equals("#inconclusive");
+        }
+    }
+
+    public static Execution run(final AsmFlow flow, final State input, final AsmFlow.Limits limits) {
+        var state = run(flow.entry(), input);
+        int pc = 0;
+        for (int steps = 0; ; steps++) {
+            final var exit = flow.exit(pc);
+            if (exit != null)
+                return new Execution(state, exit, steps);
+            if (steps == limits.steps())
+                return new Execution(state, "#inconclusive", steps);
+            final var step = flow.step(pc++);
+            if (step.opcode() == RET)
+                return new Execution(state, "#ret", steps + 1);
+            if (step.operation() != null) {
+                state = run(step.operation(), state);
+                if (state.fault != null)
+                    return new Execution(state, "#fault", steps + 1);
+            } else if (step.opcode() == JMP) {
+                pc = step.destination();
+            } else {
+                if (!state.flags.keySet().containsAll(step.reads()))
+                    return new Execution(state, "#inconclusive", steps);
+                if (AsmFlow.condition(step.opcode(), state.flags, a -> !a, (a, b) -> a || b, (a, b) -> a ^ b))
+                    pc = step.destination();
+            }
+        }
     }
 
     public static State run(final AsmSequence sequence, final State input) {
@@ -150,6 +184,19 @@ public final class AsmEmulator {
             final long y = n.operands().getLast() instanceof AsmRegister r
                     ? (regs.get(r.index()) >>> r.bitOffset()) & mask
                     : ((AsmImmediate) n.operands().getLast()).value() & mask;
+            if (op == IMUL) {
+                final int shift = 64 - width;
+                final long a = read(regs, (AsmRegister) n.operands().get(1)) << shift >> shift;
+                final long b = y << shift >> shift;
+                final long product = a * b;
+                final boolean overflow = Math.multiplyHigh(a, b) != (product >> 63)
+                        || (product << shift >> shift) != product;
+                write(regs, dst, product & mask);
+                flags.keySet().removeAll(List.of(AF, SF, PF, ZF));
+                flags.put(CF, overflow);
+                flags.put(OF, overflow);
+                continue;
+            }
             final long z = mask & switch (op) {
                 case NOT -> ~x;
                 case NEG -> -x;
