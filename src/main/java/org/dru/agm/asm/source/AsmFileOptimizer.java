@@ -17,8 +17,17 @@ import static java.nio.file.StandardCopyOption.*;
 
 /** One immutable configuration for preview and save. Each run reads a fresh snapshot. */
 public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options options,
-                               Output output, AsmOptimizationGoal goal, AsmProcessor cpu) {
+                               Output output, AsmOptimizationGoal goal, AsmProcessor cpu,
+                               AsmLocalSize.Contract localSize) {
+    public AsmFileOptimizer(final AsmTarget target, final AsmNasmFormat format, final Options options,
+                            final Output output, final AsmOptimizationGoal goal, final AsmProcessor cpu) {
+        this(target, format, options, output, goal, cpu, null);
+    }
+
     public AsmFileOptimizer {
+        if (localSize != null && (goal != AsmOptimizationGoal.SIZE || format != AsmNasmFormat.WIN32
+                || target.mode() != AsmMode.BITS32))
+            throw new IllegalArgumentException("Local size proofs require --goal size and 32-bit Win32");
         Objects.requireNonNull(target);
         Objects.requireNonNull(options);
         Objects.requireNonNull(output);
@@ -28,9 +37,15 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
     }
 
     public record Report(Path destination, boolean saved, Cost before, Cost after, String diff,
-                         AsmVerification verification, List<Skip> skipped) {
+                         AsmVerification verification, List<Skip> skipped, List<String> details) {
+        public Report(final Path destination, final boolean saved, final Cost before, final Cost after,
+                      final String diff, final AsmVerification verification, final List<Skip> skipped) {
+            this(destination, saved, before, after, diff, verification, skipped, List.of());
+        }
+
         public Report {
             skipped = List.copyOf(skipped);
+            details = List.copyOf(details);
         }
 
         public String summary() {
@@ -39,6 +54,7 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
             lines.add("NASM payload bytes " + before.bytes() + " -> " + after.bytes()
                     + ", estimated cycles " + before.cycles() + " -> " + after.cycles());
             lines.add("Verification " + verification.summary());
+            details.forEach(lines::add);
             for (final var skip : skipped)
                 lines.add("Skipped " + skip.span().file() + ":" + skip.span().line() + ":" + skip.span().column()
                         + " " + skip.reason() + (skip.trace().isEmpty() ? "" : " " + skip.trace()));
@@ -83,10 +99,13 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
         final var source = AsmSourceFile.read(input, options.fallback());
         final var original = AsmPreprocessorVisitor.process(source, options);
         protect(original, input, out);
-        final var before = AsmNasmParser.parse(original.expansion(), target).program();
+        final var parsed = AsmNasmParser.parse(original.expansion(), target);
+        final var before = parsed.program();
         final var first = measure(source, before, options);
-        final var result = AsmSourceOptimizer.optimize(source, options, target, format, output,
-                program -> AsmOptimizer.optimize(program, goal, cpu, format));
+        final var details = new ArrayList<String>();
+        final var result = localSize == null ? AsmSourceOptimizer.optimize(source, options, target, format, output,
+                program -> AsmOptimizer.optimize(program, goal, cpu, format))
+                : AsmSourceSizeSearch.run(this, source, parsed, first, details);
         final var candidate = result.file().orElseThrow(() -> new IOException("No safe output: " + result.skipped()));
         final var bytes = candidate.bytes();
         final var reread = AsmSourceFile.decode(out, bytes, candidate.charset());
@@ -101,8 +120,14 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
         final var last = measure(reread, after, options);
         if (output == Output.EXPANDED && !options.definitions().isEmpty())
             measure(reread, after, intendedOptions);
+        if (localSize != null) {
+            if (last.cost().bytes() > first.cost().bytes())
+                throw new IOException("Local search increased the assembled payload");
+            details.add("Code " + first.code() + " -> " + last.code() + ", data " + first.data() + " -> " + last.data());
+        }
         final var verification = AsmVerification.check(before, after, new AsmFlow.Limits(1024, 128));
-        final var report = new Report(out, save, first, last, diff(source, reread), verification, result.skipped());
+        final var report = new Report(out, save, first.cost(), last.cost(), diff(source, reread),
+                verification, result.skipped(), details);
         if (save) {
             if (verification.verdict() == AsmVerification.Verdict.COUNTEREXAMPLE)
                 throw new IOException("Rejected rewrite: " + verification.summary());
@@ -134,7 +159,11 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
         }
     }
 
-    private Cost measure(final AsmSourceFile file, final AsmProgramNode program, final Options config)
+    record Measurement(Cost cost, long code) {
+        long data() { return cost.bytes() - code; }
+    }
+
+    Measurement measure(final AsmSourceFile file, final AsmProgramNode program, final Options config)
             throws IOException {
         final var temp = Files.createTempDirectory("agm-assemble-");
         final var asm = temp.resolve("module.asm");
@@ -162,7 +191,17 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
             } finally {
                 if (process.isAlive()) process.destroyForcibly();
             }
-            return new Cost(AsmInstructionSize.payload(obj, format), AsmScheduler.estimate(program, cpu));
+            final var cost = new Cost(AsmInstructionSize.payload(obj, format), AsmScheduler.estimate(program, cpu));
+            long code = 0;
+            if (localSize != null) {
+                final var b = java.nio.ByteBuffer.wrap(Files.readAllBytes(obj)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                for (int i = 0; i < Short.toUnsignedInt(b.getShort(2)); i++) {
+                    final int h = 20 + i * 40;
+                    if ((b.getInt(h + 36) & 0x20) != 0 && b.getInt(h + 20) != 0)
+                        code += Integer.toUnsignedLong(b.getInt(h + 16));
+                }
+            }
+            return new Measurement(cost, code);
         } finally {
             Files.deleteIfExists(obj);
             Files.deleteIfExists(asm);

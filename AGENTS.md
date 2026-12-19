@@ -349,28 +349,28 @@ Målet är att läsa, validera och återgenerera hela `4klang.asm` med `4klang.i
 
 ### Fas 29 – Säker storleksoptimering av 4klang
 
-Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i moduler med indirekta anrop och layoutberoenden. Använd båda Win32-konfigurationerna från fas 28. Mät kod och initialiserade data före länkning, utan Crinkler. Referensen är 1 977 byte kod och 1 944 byte data. Den manuella kandidaten på 3 913 byte är ett mätresultat. Dess ekvivalens återstår att bevisa.
+Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i moduler med indirekta anrop och layoutberoenden. Använd båda Win32-konfigurationerna från fas 28. Mät kod och initialiserade data före länkning, utan Crinkler. Referensen är 1 977 byte kod och 1 944 byte data. Fas 29 når 3 919 byte med flyttbar kod och 3 911 byte med de extra minnes- och flaggvillkoren i [INSTRUCTIONS.md](INSTRUCTIONS.md). De lokala bevisen kompletteras av en byteidentisk ljudrendering i båda konfigurationerna. Helmodulens symboliska kontroll är oavgjord.
 
 #### 29.1 – Lokal optimering och indirekt kontrollflöde
 
-- [ ] Identifiera vilka basblock och källintervall som kan skrivas om oberoende av okända anropsmål. Bevara publika ingångar, adressreferenser och observerbara avstånd mellan etiketter.
-- [ ] Analysera hopp- och funktionstabeller med symbolreferenser, indexintervall och skala. Testa `go4k_synth_commands`, ofullständiga tabeller och index utan kända gränser. Behåll okända mål när analysen saknar tillräckligt underlag.
-- [ ] Testa att ett indirekt anrop tillåter en oberoende lokal förenkling men blockerar ändringar som kräver okända register-, flagg- eller minneseffekter. Rapportera orsaken per berört källintervall.
+- [x] Identifiera vilka basblock och källintervall som kan skrivas om oberoende av okända anropsmål. Bevara publika ingångar, adressreferenser och observerbara avstånd mellan etiketter.
+- [x] Analysera hopp- och funktionstabeller med symbolreferenser, indexintervall och skala. Testa `go4k_synth_commands`, ofullständiga tabeller och index utan kända gränser. Behåll okända mål när analysen saknar tillräckligt underlag.
+- [x] Testa att ett indirekt anrop tillåter en oberoende lokal förenkling men blockerar ändringar som kräver okända register-, flagg- eller minneseffekter. Rapportera orsaken per berört källintervall.
 
 #### 29.2 – Smalare operander och bitmasker
 
-- [ ] Härled minsta användbara operandbredd för `TEST` från masken och levande flaggor. Beräkna rätt byteoffset i little-endian-ordning och kontrollera att den nya adresseringen är giltig.
-- [ ] Pröva de fyra fallen med `FST_ADD` och `FST_POP` där `test word [VAL-2], mask` kan bli `test byte [VAL-1], (mask >> 8)`. Kontrollera alla 65 536 ordvärden och följ flaggorna även genom hopp och returer. Testa särskilt levande PF och SF.
-- [ ] Kräv bevis eller ett uttryckligt kontrakt för att ändrad läsbredd bevarar observerbara minnesåtkomster och fel. Testa sidgränser, adressomslag, otillgängliga byte och minnesmappad I/O. Avstå när underlaget saknas.
+- [x] Härled minsta användbara operandbredd för `TEST` från masken och levande flaggor. Beräkna rätt byteoffset i little-endian-ordning och kontrollera att den nya adresseringen är giltig.
+- [x] Pröva de fyra fallen med `FST_ADD` och `FST_POP` där `test word [VAL-2], mask` kan bli `test byte [VAL-1], (mask >> 8)`. Kontrollera alla 65 536 ordvärden och följ flaggorna även genom hopp och returer. Testa särskilt levande PF och SF.
+- [x] Kräv bevis eller ett uttryckligt kontrakt för att ändrad läsbredd bevarar observerbara minnesåtkomster och fel. Testa sidgränser, adressomslag, otillgängliga byte och minnesmappad I/O. Avstå när underlaget saknas.
 
 #### 29.3 – Gemensamma kodsekvenser och x87
 
-- [ ] Sök efter upprepade sekvenser och gemensamma avslutningar i syntens funktioner. Räkna in extra hopp, anrop, returer och stackåtkomster. Bevara externa ingångar och anropskontrakt.
-- [ ] Pröva kortare x87-sekvenser med hjälp av stackanalysen från fas 11. Kontrollera stackordning, djup, precision, avrundning, statusord och undantag med modellen från fas 20.
-- [ ] Testa varje regel med både ett säkert fall och ett motfall. Kontrollera att upprepade optimeringspass når ett stabilt resultat.
+- [x] Sök efter upprepade sekvenser och gemensamma avslutningar i syntens funktioner. Räkna in extra hopp, anrop, returer och stackåtkomster. Bevara externa ingångar och anropskontrakt.
+- [x] Pröva kortare x87-sekvenser med hjälp av stackanalysen från fas 11. Kontrollera stackordning, djup, precision, avrundning, statusord och undantag med modellen från fas 20.
+- [x] Testa varje regel med både ett säkert fall och ett motfall. Kontrollera att upprepade optimeringspass når ett stabilt resultat.
 
 #### 29.4 – Provassemblering och verifiering
 
-- [ ] Provassemblera alternativa sekvenser med NASM och mät även hela modulen efter varje vald kombination. Räkna in ändrade hopplängder, förskjutningar och justeringar. Förkasta ogiltiga kandidater och uteblivna nettobesparingar vid `SIZE`.
-- [ ] Koppla kandidaterna till verifieringen från fas 22. Redovisa antaganden, bevis, motexempel och oavgjorda resultat. Tillåt endast bevisade omskrivningar i verifierat läge.
-- [ ] Kör `./gradlew.bat test nativeTest` och jämför original och optimerad 4klang med och utan `USE_SECTIONS`. Kontrollera symboler, relokeringar, observerbara resultat och bevarad källstruktur. Redovisa kod, data och sparade byte per regel i `--preview` och dokumentera utfallet i [INSTRUCTIONS.md](INSTRUCTIONS.md).
+- [x] Provassemblera alternativa sekvenser med NASM och mät även hela modulen efter varje vald kombination. Räkna in ändrade hopplängder, förskjutningar och justeringar. Förkasta ogiltiga kandidater och uteblivna nettobesparingar vid `SIZE`.
+- [x] Koppla kandidaterna till verifieringen från fas 22. Redovisa antaganden, bevis, motexempel och oavgjorda resultat. Tillåt endast bevisade omskrivningar i verifierat läge.
+- [x] Kör `./gradlew.bat test nativeTest` och jämför original och optimerad 4klang med och utan `USE_SECTIONS`. Kontrollera symboler, relokeringar, observerbara resultat och bevarad källstruktur. Redovisa kod, data och sparade byte per regel i `--preview` och dokumentera utfallet i [INSTRUCTIONS.md](INSTRUCTIONS.md).

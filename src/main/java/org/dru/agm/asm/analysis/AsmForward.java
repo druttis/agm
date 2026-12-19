@@ -56,11 +56,17 @@ final class AsmForward {
 
     static <T> Result<T> solve(final AsmControlFlow graph, final IntFunction<T> initial,
                                final BinaryOperator<T> join, final BiFunction<Integer, T, T> transfer) {
+        return solve(graph, entries(graph), initial, join, transfer);
+    }
+
+    static <T> Result<T> solve(final AsmControlFlow graph, final Set<Integer> roots,
+                               final IntFunction<T> initial, final BinaryOperator<T> join,
+                               final BiFunction<Integer, T, T> transfer) {
         final var before = new HashMap<Integer, T>();
         final var after = new HashMap<Integer, T>();
         final var pending = new ArrayDeque<Integer>();
         final var queued = new BitSet();
-        for (final int entry : entries(graph)) {
+        for (final int entry : roots) {
             before.put(entry, initial.apply(entry));
             pending.add(entry);
             queued.set(entry);

@@ -49,7 +49,11 @@ public record AsmValues(Map<Integer, State> before, Map<Integer, State> after) {
     }
 
     public static AsmValues analyze(final AsmControlFlow graph) {
-        final var result = AsmForward.solve(graph, ignored -> UNKNOWN, State::join,
+        return analyze(graph, graph.entries());
+    }
+
+    static AsmValues analyze(final AsmControlFlow graph, final Set<Integer> roots) {
+        final var result = AsmForward.solve(graph, roots, ignored -> UNKNOWN, State::join,
                 (i, state) -> transfer(graph.sites().get(i), graph.program().target().mode(), state));
         return new AsmValues(result.before(), result.after());
     }

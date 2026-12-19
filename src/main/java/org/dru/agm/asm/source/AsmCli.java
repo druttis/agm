@@ -20,6 +20,10 @@ public final class AsmCli {
                 --output-mode preserve|expanded
                 --goal size|speed|balanced
                 --cpu skylake|zen5
+                --relocatable-code          verified local SIZE search, Win32, symbolic entries only
+                --readable-test-words       ordinary stable nonwrapping RAM, no faults or MMIO
+                --volatile-return-flags     no caller observes arithmetic flags on return
+                --x87-depth 0..8            valid x87 slots, masked exceptions, status unobserved
             Defaults: preserve, balanced, skylake, separate INPUT.optimized.asm.
             """;
 
@@ -51,6 +55,10 @@ public final class AsmCli {
             Path destination = null;
             boolean preview = false;
             boolean replace = false;
+            boolean relocatable = false;
+            boolean readable = false;
+            boolean volatileFlags = false;
+            int depth = -1;
             AsmMode mode = null;
             AsmNasmFormat format = null;
             var goal = AsmOptimizationGoal.BALANCED;
@@ -62,6 +70,10 @@ public final class AsmCli {
             while (!args.isEmpty()) {
                 final var option = args.removeFirst();
                 switch (option) {
+                    case "--relocatable-code" -> relocatable = true;
+                    case "--readable-test-words" -> readable = true;
+                    case "--volatile-return-flags" -> volatileFlags = true;
+                    case "--x87-depth" -> depth = Integer.parseInt(value(args, option));
                     case "--preview" -> preview = true;
                     case "--in-place" -> replace = true;
                     case "-o", "--output" -> {
@@ -102,8 +114,11 @@ public final class AsmCli {
                 case BITS32 -> AsmNasmFormat.WIN32;
                 case BITS64 -> AsmNasmFormat.WIN64;
             };
+            if (!relocatable && (readable || volatileFlags || depth >= 0))
+                throw new IllegalArgumentException("Local contracts require --relocatable-code");
             final var optimizer = new AsmFileOptimizer(new AsmTarget(mode, features), format,
-                    new AsmPreprocessorVisitor.Options(definitions, paths), output, goal, cpu);
+                    new AsmPreprocessorVisitor.Options(definitions, paths), output, goal, cpu,
+                    relocatable ? new AsmLocalSize.Contract(readable, volatileFlags, depth) : null);
             final AsmFileOptimizer.Report report;
             if (replace)
                 report = preview ? optimizer.previewReplacement(input) : optimizer.replaceOriginal(input);

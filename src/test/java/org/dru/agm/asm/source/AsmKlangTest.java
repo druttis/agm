@@ -168,6 +168,52 @@ class AsmKlangTest {
         }
     }
 
+    @Test
+    @Tag("native")
+    void localSize(@TempDir final Path dir) throws Exception {
+        Assumptions.assumeTrue(Files.exists(FILES.resolve("4klang.asm")), "Local 4klang files missing");
+        final var reference = Files.createDirectory(dir.resolve("reference"));
+        final var generated = Files.createDirectory(dir.resolve("generated"));
+        final var input = FILES.resolve("4klang.asm");
+        Files.copy(FILES.resolve("4klang.inc"), reference.resolve("4klang.inc"));
+        final var expected = Files.readString(input)
+                .replaceAll("word \\[VAL-2\\], (FST_ADD|FST_POP)", "byte [VAL-1], ($1 >> 8)")
+                .replaceAll("jmp\\s+short go4kUpdateInstrument_done", "");
+        Files.writeString(reference.resolve("4klang.asm"), expected);
+        for (final boolean sections : List.of(false, true)) {
+            final var options = new AsmPreprocessorVisitor.Options(
+                    sections ? Map.of("USE_SECTIONS", "1") : Map.of(), List.of());
+            final var job = new AsmFileOptimizer(TARGET, AsmNasmFormat.WIN32, options,
+                    AsmSourceOptimizer.Output.EXPANDED, AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE,
+                    new AsmLocalSize.Contract(true, true, -1));
+            final var output = generated.resolve("4klang.asm");
+            final var strict = new AsmFileOptimizer(TARGET, AsmNasmFormat.WIN32, options,
+                    AsmSourceOptimizer.Output.EXPANDED, AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE,
+                    new AsmLocalSize.Contract(false, false, -1)).preview(input, output);
+            assertEquals(3919, strict.after().bytes());
+            assertEquals(4, strict.skipped().stream().filter(s -> s.reason().contains("test-byte")).count());
+            final var preserved = new AsmFileOptimizer(TARGET, AsmNasmFormat.WIN32, options,
+                    AsmSourceOptimizer.Output.PRESERVE, AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE,
+                    new AsmLocalSize.Contract(true, true, -1)).preview(input, null);
+            assertEquals("", preserved.diff());
+            final var report = job.save(input, output);
+            System.out.println(report.details());
+            assertEquals(3921, report.before().bytes());
+            assertEquals(3911, report.after().bytes(), () -> report.skipped().toString());
+            assertTrue(report.details().contains("test-byte total saved 8 bytes"));
+            assertTrue(report.details().contains("fallthrough total saved 2 bytes"));
+            assertTrue(report.details().stream().anyMatch(s -> s.contains("go4k_synth_commands [0..255] targets 13")
+                    && s.contains("unknown=true")));
+            assertEquals(AsmVerification.Verdict.INCONCLUSIVE, report.verification().verdict());
+            nasm(reference, sections, false);
+            nasm(generated, false, false);
+            compare(reference, generated);
+            final var again = job.preview(output, null);
+            assertEquals(again.before().bytes(), again.after().bytes());
+            assertEquals("", again.diff());
+        }
+    }
+
     // Compare active statements. NASM expands STRUC/ENDSTRUC to ABSOLUTE, EQU and section restoration.
     private static void compareExpansion(final AsmExpansion expansion, final List<String> nasm) {
         final var expected = new ArrayList<String>();

@@ -70,6 +70,19 @@ public final class AsmSourceOptimizer {
         return optimizer.unchanged();
     }
 
+    static Result render(final AsmSourceFile source, final AsmPreprocessorVisitor.Options options, final AsmTarget target,
+                         final AsmNasmFormat format, final Output output, final AsmNasmParser.Result parsed,
+                         final AsmProgramNode candidate) {
+        final var writer = new AsmSourceOptimizer(source, options, target, format, output);
+        if (output == Output.EXPANDED) return writer.expanded(candidate);
+        if (!options.definitions().isEmpty() || source.nodes().stream().anyMatch(n -> !(n instanceof AsmRawLineNode)))
+            return writer.unchanged();
+        final var changes = new LinkedHashMap<AsmInstructionNode, AsmInstructionNode>();
+        if (!map(parsed.program(), candidate, changes)) return writer.unchanged();
+        final var edits = writer.edits(parsed, changes);
+        return edits.size() == changes.size() ? writer.apply(edits, candidate) : writer.unchanged();
+    }
+
     private Result unchanged() {
         return new Result(output == Output.PRESERVE ? Optional.of(source) : Optional.empty(), List.of(), skipped);
     }

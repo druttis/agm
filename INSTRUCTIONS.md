@@ -543,6 +543,55 @@ De lokala filerna saknar entydig versions- och licensuppgift. Följande SHA-256 
 
 Den genererade filen assembleras i en separat katalog utan inkluderingsfil eller definitioner. Testet jämför sektionsordning, attribut inklusive justering, storlekar, alla initialiserade byte och relokeringarnas position, typ och målsymbol. Symboler jämförs med namn, värde, sektionsnummer, typ och lagringsklass oberoende av tabellordning. Tidsstämpel, filpositioner, strängtabellens offset och hjälpposter med bland annat källfilnamn ingår inte i jämförelsen.
 
+### Fas 29 – Lokal storlekssökning
+
+Välj `--goal size --relocatable-code` för den lokala sökningen i 32-bitars Win32. Flaggan anger att alla ingångar är symboliska, att indirekta anrop och hopp bara går till deklarerade ingångar eller externa mål och att programmet inte läser kodbyte eller observerar numeriska kodadresser, returadresser eller avstånd mellan etiketter. Använd inte läget för självmodifierande kod eller kod med dolda ingångar. AGM avvisar identifierade läsningar ur kod, referenser inuti instruktioner och tvetydiga kodsektioner.
+
+Kör från projektroten efter bygget ovan. För den andra varianten lägger du till `-D USE_SECTIONS=1`.
+
+```powershell
+./build/install/agm/bin/agm.bat .local/4klang/4klang.asm --features x87,cmov --goal size --relocatable-code --output-mode expanded --preview
+./build/install/agm/bin/agm.bat .local/4klang/4klang.asm --features x87,cmov --goal size --relocatable-code --readable-test-words --volatile-return-flags --output-mode expanded -o .local/4klang/optimized.asm
+```
+
+Använd det andra kommandot bara om följande villkor gäller för den aktuella körmiljön.
+
+- `--readable-test-words` garanterar att varje berört ord ligger i vanligt stabilt RAM, med båda byte läsbara utan adressomslag, justeringsfel, sidoeffekter eller samtidiga ändringar. Läsbredden får inte vara observerbar. Minnesmappad I/O är utesluten. Ingen felhanterare får observera döda flaggor innan de skrivs över.
+- `--volatile-return-flags` innebär att inga anropare använder aritmetiska flaggor efter retur, även vid externa ingångar. AGM antar fortfarande att okända anrop kan läsa samtliga inkommande flaggor.
+
+I Java väljer du motsvarande sökning med en sista parameter `new AsmLocalSize.Contract(true, true, -1)` till `AsmFileOptimizer`. Att lämna bort parametern behåller ordinarie optimering. `--x87-depth N` är ett separat val för raka block med känd ingångsstack, fyllda positioner, maskerade undantag och oobserverade statusfält och instruktionspekare för x87. Utelämna flaggan eller använd djup −1 i Java för att stänga av regeln.
+
+Sökningen analyserar om trädet efter varje accepterad ändring. Den provar högst 64 kandidater med NASM och behåller bara lokalt bevisade ändringar som minskar modulens sammanlagda kod och initialiserade data. En oförändrad storlek efter justering räcker inte. `preserve` kräver entydiga redigeringar i direkt källtext och skyddar delade konfigurationer. För 4klang krävs `expanded` för att få besparingen. Sökningen hanterar registerflyttar till samma register, hopp till nästa instruktion, smalare `TEST` från ord till byte, identiska svansar på upp till fyra registerinstruktioner följda av `RET` och par av identiska `FXCH`. Svansdelning använder en befintlig etikett och ett hopp utan ny stackram.
+
+| 4klang med NASM 3.02, båda sektionsvarianterna | Kod | Data | Totalt |
+| --- | ---: | ---: | ---: |
+| Ursprunglig modul | 1 977 | 1 944 | 3 921 |
+| Hopp till nästa instruktion borttaget | 1 975 | 1 944 | 3 919 |
+| Dessutom fyra smalare TEST under båda villkoren | 1 967 | 1 944 | 3 911 |
+
+Tabellen visar byte före länkning och komprimering. BSS och COFF-metadata ingår inte. Anropstabellen `go4k_synth_commands` har 13 identifierade mål. Indexintervallet 0–255 täcker fler platser, så okända mål finns kvar i analysen.
+
+Rapportens lokala `PROVED` gäller respektive regel under angivna villkor. För `TEST` jämförs alla 65 536 ordvärden med avseende på levande flaggor. CF och OF nollställs i båda fallen och AF är odefinierad. För `FXCH` används x87-stackanalysen och Z3. Helmodulens separata kontroll ger `INCONCLUSIVE` för 4klang med publika symboler. Integrationstestet jämför den automatiskt genererade objektfilen mot en oberoende källändring med samma fem omskrivningar, inklusive sektionsbyte, symboler och relokeringar. Testet kör inte hela synten och jämför inte ljudbuffertar.
+
+#### Separat ljudjämförelse på Windows
+
+Testprogrammet `src/test/resources/klang/render.asm` gäller exakt referensparet ovan med 992 tick, 6 615 stereoramar per tick och två 32-bitars flyttal per ram. Andra låtlängder eller utdataformat kräver anpassad buffertstorlek och anropskonvention.
+
+Kör i en x86 Developer Command Prompt (cmd) från projektroten efter att ha genererat `optimized.asm` med motsvarande inställningar. Omdirigeringen måste bevara binärdata.
+
+```bat
+nasm -f win32 src/test/resources/klang/render.asm -o build/render.obj
+nasm -f win32 -I.local/4klang/ .local/4klang/4klang.asm -o build/original.obj
+nasm -f win32 .local/4klang/optimized.asm -o build/optimized.obj
+link /machine:x86 /subsystem:console /entry:start /safeseh:no /out:build/original.exe build/render.obj build/original.obj kernel32.lib
+link /machine:x86 /subsystem:console /entry:start /safeseh:no /out:build/optimized.exe build/render.obj build/optimized.obj kernel32.lib
+build\original.exe > build\original.raw
+build\optimized.exe > build\optimized.raw
+fc /b build\original.raw build\optimized.raw
+```
+
+För sektionsvarianten genererar du först rätt `optimized.asm` med AGM. Lägg sedan till `-DUSE_SECTIONS=1` vid assemblering av både testprogrammet och originalet. Ingången blir då `__4klang_render@4`. Båda originalen och båda optimerade varianterna gav identiska 52 496 640 byte ljuddata på testmaskinen med SHA-256 `a329e9faf7840f854d4467e9e85e1aebfd263b30cbbbf80e543019ce6e60c7ca`. Resultatet gäller denna låt och körmiljö.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.
