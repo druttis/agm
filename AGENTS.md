@@ -267,41 +267,110 @@ Fas 17 använder `AsmMemoryImage` samt bytearrayer i Z3 för platt minne. Se [IN
 
 ### Fas 23 – NASM-källtext och preprocessordirektiv
 
-- [ ] Läs in en `.asm`-fil och bevara teckenkodning, radslut, indrag, kommentarer och tomrader.
-- [ ] Dela upp källtexten i token med filnamn, rad, kolumn och exakt textintervall. Hantera strängar, talformat, operatorer och fortsättningsrader.
-- [ ] Inför en separat källrepresentation med `AsmDefineNode`, `AsmUndefNode`, `AsmAssignNode` och `AsmIncludeNode` för `%define`, `%idefine`, `%undef`, `%assign` och `%include`.
-- [ ] Modellera nästlade `%if`, `%ifdef`, `%ifndef`, `%elif`, `%else` och `%endif` med `AsmConditionalNode`. Bevara alla grenar.
-- [ ] Inför `AsmMacroNode`, `AsmMacroCallNode` och `AsmRepeatNode` för `%macro`, `%endmacro`, makroanrop, `%rep` och `%endrep`.
-- [ ] Testa att inläsning och utskrift utan ändringar ger byteidentisk källtext, även för okända direktiv.
+- [x] Läs in en `.asm`-fil och bevara teckenkodning, radslut, indrag, kommentarer och tomrader.
+- [x] Dela upp källtexten i token med filnamn, rad, kolumn och exakt textintervall. Hantera strängar, talformat, operatorer och fortsättningsrader.
+- [x] Inför en separat källrepresentation med `AsmDefineNode`, `AsmUndefNode`, `AsmAssignNode` och `AsmIncludeNode` för `%define`, `%idefine`, `%undef`, `%assign` och `%include`.
+- [x] Modellera nästlade `%if`, `%ifdef`, `%ifndef`, `%elif`, `%else` och `%endif` med `AsmConditionalNode`. Bevara alla grenar.
+- [x] Inför `AsmMacroNode`, `AsmMacroCallNode` och `AsmRepeatNode` för `%macro`, `%endmacro`, makroanrop, `%rep` och `%endrep`.
+- [x] Testa att inläsning och utskrift utan ändringar ger byteidentisk källtext, även för okända direktiv.
 
 ### Fas 24 – Preprocessor och makroexpansion
 
-- [ ] Inför `AsmPreprocessorVisitor` med konfigurerbara definitioner och sökvägar för inkluderade filer.
-- [ ] Utvärdera definitioner, uttryck och villkor i källordning. Läs bara in inkluderade filer från aktiva grenar.
-- [ ] Expandera makroparametrar, makrolokala etiketter och upprepningar. Begränsa rekursion och total expansionsstorlek med tydliga felmeddelanden.
-- [ ] Spåra varje expanderad instruktion till ursprungsfil, källintervall, makrodefinition och anropsplats.
-- [ ] Jämför expansionen med NASM:s preprocessor för samma definitioner och sökvägar. Rapportera konstruktioner som saknar stöd.
+- [x] Inför `AsmPreprocessorVisitor` med konfigurerbara definitioner och sökvägar för inkluderade filer.
+- [x] Utvärdera definitioner, uttryck och villkor i källordning. Läs bara in inkluderade filer från aktiva grenar.
+- [x] Expandera makroparametrar, makrolokala etiketter och upprepningar. Begränsa rekursion och total expansionsstorlek med tydliga felmeddelanden.
+- [x] Spåra varje expanderad instruktion till ursprungsfil, källintervall, makrodefinition och anropsplats.
+- [x] Jämför expansionen med NASM:s preprocessor för samma definitioner och sökvägar. Rapportera konstruktioner som saknar stöd.
 
 ### Fas 25 – Parser från NASM till assemblerträdet
 
-- [ ] Omvandla den expanderade koden till befintliga `AsmProgramNode`, sektioner, etiketter, instruktioner, data, reservationer och justeringar.
-- [ ] Tolka BITS, SECTION, GLOBAL och EXTERN samt lokala etiketter, framåtreferenser och symboluttryck. Kräv uttrycklig information om funktionsgränser när de behövs för optimering.
-- [ ] Tolka register, heltalsuttryck, storleksprefix och minnesoperander med bas, index, skala, förskjutning och relativa adresser.
-- [ ] Återanvänd instruktionstabellen och valideringen för 16-, 32- och 64-bitarsläge, x87, SSE och SSE2. Koppla diagnostik till ursprunglig källtext.
-- [ ] Testa inläsning och återgenerering utan optimering mot NASM. Jämför sektionsinnehåll, symboler och relokeringar där formatet stöder dem.
+- [x] Omvandla den expanderade koden till befintliga `AsmProgramNode`, sektioner, etiketter, instruktioner, data, reservationer och justeringar.
+- [x] Tolka BITS, SECTION, GLOBAL och EXTERN samt lokala etiketter, framåtreferenser och symboluttryck. Kräv uttrycklig information om funktionsgränser när de behövs för optimering.
+- [x] Tolka register, heltalsuttryck, storleksprefix och minnesoperander med bas, index, skala, förskjutning och relativa adresser.
+- [x] Återanvänd instruktionstabellen och valideringen för 16-, 32- och 64-bitarsläge, x87, SSE och SSE2. Koppla diagnostik till ursprunglig källtext.
+- [x] Testa inläsning och återgenerering utan optimering mot NASM. Jämför sektionsinnehåll, symboler och relokeringar där formatet stöder dem.
 
 ### Fas 26 – Optimering med bevarad källstruktur
 
-- [ ] Koppla optimerarnas ändringar till källintervall och bevara kommentarer, formatering och oförändrade rader.
-- [ ] Erbjud två utdataformer, en källfil med bevarade direktiv och en fristående fil med expanderad kod för vald konfiguration.
-- [ ] Skydda inaktiva grenar, makrodefinitioner och inkluderade filer. Hoppa över ändringar som inte entydigt kan återföras till källan eller enbart är giltiga för en viss konfiguration i delad kod.
-- [ ] Avstå från optimering när okänd syntax, indirekta referenser eller layoutberoenden gör analysen osäker. Redovisa berörda rader och orsaker.
-- [ ] Testa att samma makro på flera anropsplatser och samma fil med olika definitioner behåller avsett beteende efter omskrivning.
+- [x] Koppla optimerarnas ändringar till källintervall och bevara kommentarer, formatering och oförändrade rader.
+- [x] Erbjud två utdataformer, en källfil med bevarade direktiv och en fristående fil med expanderad kod för vald konfiguration.
+- [x] Skydda inaktiva grenar, makrodefinitioner och inkluderade filer. Hoppa över ändringar som inte entydigt kan återföras till källan eller enbart är giltiga för en viss konfiguration i delad kod.
+- [x] Avstå från optimering när okänd syntax, indirekta referenser eller layoutberoenden gör analysen osäker. Redovisa berörda rader och orsaker.
+- [x] Testa att samma makro på flera anropsplatser och samma fil med olika definitioner behåller avsett beteende efter omskrivning.
 
 ### Fas 27 – Läs, optimera och spara en ASM-fil
 
-- [ ] Koppla ihop inläsning, preprocessing, parsning, validering, optimering och utskrift i ett Java-API och ett kommandoradsverktyg.
-- [ ] Låt användaren ange in- och utfil, processorläge, tillägg, NASM-format, definitioner, sökvägar, utdataform och optimeringsmål.
-- [ ] Erbjud förhandsgranskning med textdiff, storlek före och efter, uppskattade cykler, verifieringsstatus och överhoppade ändringar.
-- [ ] Läs in resultatet på nytt och assemblera med samma inställningar före sparning. Skriv till separat fil som standard och ersätt originalet atomiskt endast på uttrycklig begäran.
-- [ ] Testa hela flödet på exempel med flera filer, villkor, makron och kommentarer. Kontrollera att fel lämnar originalet och befintlig utfil orörda.
+- [x] Koppla ihop inläsning, preprocessing, parsning, validering, optimering och utskrift i ett Java-API och ett kommandoradsverktyg.
+- [x] Låt användaren ange in- och utfil, processorläge, tillägg, NASM-format, definitioner, sökvägar, utdataform och optimeringsmål.
+- [x] Erbjud förhandsgranskning med textdiff, storlek före och efter, uppskattade cykler, verifieringsstatus och överhoppade ändringar.
+- [x] Läs in resultatet på nytt och assemblera med samma inställningar före sparning. Skriv till separat fil som standard och ersätt originalet atomiskt endast på uttrycklig begäran.
+- [x] Testa hela flödet på exempel med flera filer, villkor, makron och kommentarer. Kontrollera att fel lämnar originalet och befintlig utfil orörda.
+
+### Fas 28 – NASM-kompatibilitet med 4klang
+
+Målet är att läsa, validera och återgenerera hela `4klang.asm` med `4klang.inc` i 32-bitarsläge för Win32. Kör varje integrationstest både med filernas standarddefinitioner och med `-DUSE_SECTIONS=1`. Jämför varje variant med sitt eget NASM-resultat. Verifiera först flödet utan optimering.
+
+#### 28.1 – Reproducerbara referensfall
+
+- [x] Ordna en stabil testkälla utanför `build/`. Dokumentera filversioner, kontrollsummor, NASM-version, sökvägar, definitioner och nödvändiga instruktionstillägg. Kontrollera villkoren för att distribuera testfilerna.
+- [x] Skapa referenser med `nasm -E -f win32` och `nasm -f win32` för båda varianterna. Spara diagnostik och skilj varningar för kolonlösa etiketter från assembleringsfel.
+- [x] Lägg till ett minimalt regressionstest för `struc go4kENV_val` och felet `Unscoped label .attac` på rad 118 i den aktuella inkluderingsfilen.
+
+#### 28.2 – Preprocessing och makron
+
+- [x] Testa parameteriserade `%define` som `ATTAC(val)`, tomma ersättningar och nästlade anrop i argument till flerradsmakron. Kontrollera argumentgränser, substitutionsordning och rekursionsskydd.
+- [x] Jämför aktiva grenar, exporterade namn och genererade data med NASM för bland annat `%ifdef USE_SECTIONS`, `%if MAX_VOICES > 1`, `export_func` och `GO4K_ENV`. Ta hänsyn till NASM:s egna makron och radmarkörer vid jämförelsen.
+- [x] Testa att fel i expanderade uttryck pekar ut både definitionen i inkluderingsfilen och anropsplatsen.
+
+#### 28.3 – Strukturer, symboler och uttryck
+
+- [x] Hantera `STRUC` och `ENDSTRUC` med egen positionsräknare. Beräkna fältens byteoffset från elementbredd och antal. Återställ omgivande sektion och etikettscope utan att reservera utrymme för själva typdefinitionen.
+- [x] Skilj den explicita etiketten `.size` från NASM:s automatiska `<namn>_size`. Testa att `go4kENV_val.attac` är 0, `go4kENV_val.gain` är 16 och `go4kENV_val.size` är 20.
+- [x] Lös `EQU`, kolonlösa etiketter och beroenden mellan strukturer, exempelvis `go4k_instrument.size * MAX_INSTRUMENTS * MAX_VOICES`. Skilj absoluta värden från relokerbara symboler.
+- [x] Testa operatorprioritet, parenteser och fältdifferenser i adresser som `[VAL-(go4kDLL_val.size-go4kDLL_val.delay)/4]`. Rapportera odefinierade namn, cykler, dubbla fält och oavslutade strukturer vid rätt källrad.
+
+#### 28.4 – Sektioner och data
+
+- [x] Bevara namn, ordning, attributen `code`, `data`, `bss` och `align=1` samt positionen vid återgång till en sektion. Testa både standardsektioner och egna sektioner som `.g4kbss1` och `.g4kdat1`.
+- [x] Jämför reserverade storlekar, makrogenererade datalistor, symbolreferenser och bitmönster för flyttalskonstanter som `dd 0.0078125` med NASM. Kontrollera att BSS inte får initialiserade byte.
+
+#### 28.5 – Instruktionsformer och effekter
+
+- [x] Inventera aktiva instruktionsformer efter expansion i båda varianterna. Komplettera saknade heltalsformer, storleksprefix, implicita operander och adresseringssätt med positiva och negativa tester.
+- [x] Kontrollera x87-former för bland annat `FILD`, `FISTP`, `FUCOMIP`, `FCMOVB`, `FPREM`, `FSCALE`, `F2XM1`, `FSIN` och `FYL2X`. Testa operandordning, läges- och tilläggskrav, stackförändringar, flaggor och minnesåtkomst.
+- [x] Låt analys och optimering avstå från omskrivningar över okända effekter. Testa att begränsat emulatorstöd redovisas som oavgjord verifiering.
+
+#### 28.6 – Integration och godkännandekrav
+
+- [x] Läs och validera båda varianterna via Java-API och CLI utan att hoppa över aktiva satser. Kontrollera byteidentisk källtext vid oförändrad utskrift och assemblera även den fristående återgenererade filen utan originalets inkluderingsfil.
+- [x] Jämför Win32-objektens sektionsordning, attribut, justering, innehåll, BSS-storlek, symbolvärden, bindningar och relokeringar. Dokumentera normalisering av tidsstämplar och andra irrelevanta metadata. Rapportera första avvikelsen per sektion.
+- [x] Testa `--preview` och sparning till separat fil med optimering. Kontrollera att delad kod, makron, inaktiva grenar och inkluderade filer skyddas. Redovisa överhoppade ändringar och verifieringsstatus separat från assembleringsresultatet.
+- [x] Kör `./gradlew.bat test nativeTest` och dokumentera båda integrationstesterna i [INSTRUCTIONS.md](INSTRUCTIONS.md). Markera fasen klar först när hela referensmaterialet har körts i båda konfigurationerna.
+
+### Fas 29 – Säker storleksoptimering av 4klang
+
+Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i moduler med indirekta anrop och layoutberoenden. Använd båda Win32-konfigurationerna från fas 28. Mät kod och initialiserade data före länkning, utan Crinkler. Referensen är 1 977 byte kod och 1 944 byte data. Den manuella kandidaten på 3 913 byte är ett mätresultat. Dess ekvivalens återstår att bevisa.
+
+#### 29.1 – Lokal optimering och indirekt kontrollflöde
+
+- [ ] Identifiera vilka basblock och källintervall som kan skrivas om oberoende av okända anropsmål. Bevara publika ingångar, adressreferenser och observerbara avstånd mellan etiketter.
+- [ ] Analysera hopp- och funktionstabeller med symbolreferenser, indexintervall och skala. Testa `go4k_synth_commands`, ofullständiga tabeller och index utan kända gränser. Behåll okända mål när analysen saknar tillräckligt underlag.
+- [ ] Testa att ett indirekt anrop tillåter en oberoende lokal förenkling men blockerar ändringar som kräver okända register-, flagg- eller minneseffekter. Rapportera orsaken per berört källintervall.
+
+#### 29.2 – Smalare operander och bitmasker
+
+- [ ] Härled minsta användbara operandbredd för `TEST` från masken och levande flaggor. Beräkna rätt byteoffset i little-endian-ordning och kontrollera att den nya adresseringen är giltig.
+- [ ] Pröva de fyra fallen med `FST_ADD` och `FST_POP` där `test word [VAL-2], mask` kan bli `test byte [VAL-1], (mask >> 8)`. Kontrollera alla 65 536 ordvärden och följ flaggorna även genom hopp och returer. Testa särskilt levande PF och SF.
+- [ ] Kräv bevis eller ett uttryckligt kontrakt för att ändrad läsbredd bevarar observerbara minnesåtkomster och fel. Testa sidgränser, adressomslag, otillgängliga byte och minnesmappad I/O. Avstå när underlaget saknas.
+
+#### 29.3 – Gemensamma kodsekvenser och x87
+
+- [ ] Sök efter upprepade sekvenser och gemensamma avslutningar i syntens funktioner. Räkna in extra hopp, anrop, returer och stackåtkomster. Bevara externa ingångar och anropskontrakt.
+- [ ] Pröva kortare x87-sekvenser med hjälp av stackanalysen från fas 11. Kontrollera stackordning, djup, precision, avrundning, statusord och undantag med modellen från fas 20.
+- [ ] Testa varje regel med både ett säkert fall och ett motfall. Kontrollera att upprepade optimeringspass når ett stabilt resultat.
+
+#### 29.4 – Provassemblering och verifiering
+
+- [ ] Provassemblera alternativa sekvenser med NASM och mät även hela modulen efter varje vald kombination. Räkna in ändrade hopplängder, förskjutningar och justeringar. Förkasta ogiltiga kandidater och uteblivna nettobesparingar vid `SIZE`.
+- [ ] Koppla kandidaterna till verifieringen från fas 22. Redovisa antaganden, bevis, motexempel och oavgjorda resultat. Tillåt endast bevisade omskrivningar i verifierat läge.
+- [ ] Kör `./gradlew.bat test nativeTest` och jämför original och optimerad 4klang med och utan `USE_SECTIONS`. Kontrollera symboler, relokeringar, observerbara resultat och bevarad källstruktur. Redovisa kod, data och sparade byte per regel i `--preview` och dokumentera utfallet i [INSTRUCTIONS.md](INSTRUCTIONS.md).

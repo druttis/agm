@@ -24,12 +24,16 @@ public final class AsmPeepholeVisitor extends AsmInstructionPass {
 
     @Override
     boolean discard(final int position) {
-        final var node = graph.sites().get(position).node();
-        if (node.opcode() != MOV || !(node.operands().getFirst() instanceof AsmRegister r)
+        return redundantMove(graph.sites().get(position).node(), graph.program().target().mode());
+    }
+
+    /** Independent of surrounding instructions and incoming register values. */
+    public static boolean redundantMove(final AsmInstructionNode node, final AsmMode mode) {
+        if (node.opcode() != MOV || node.operands().size() != 2 || !(node.operands().getFirst() instanceof AsmRegister r)
                 || node.operands().getLast() != r)
             return false;
         // mov eax,eax clears the upper half of RAX in long mode.
-        return graph.program().target().mode() != AsmMode.BITS64 || r.size() != AsmOperandSize.DWORD;
+        return mode != AsmMode.BITS64 || r.size() != AsmOperandSize.DWORD;
     }
 
     @Override

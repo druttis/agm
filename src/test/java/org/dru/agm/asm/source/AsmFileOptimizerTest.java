@@ -1,0 +1,177 @@
+package org.dru.agm.asm.source;
+
+import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
+import org.dru.agm.asm.optimization.*;
+import org.dru.agm.asm.verification.AsmVerification;
+import org.dru.agm.asm.x86.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AsmFileOptimizerTest {
+    @TempDir Path dir;
+
+    private static AsmFileOptimizer optimizer() {
+        return new AsmFileOptimizer(new AsmTarget(AsmMode.BITS32, Set.of()), AsmNasmFormat.WIN32,
+                new AsmPreprocessorVisitor.Options(Map.of(), List.of()), AsmSourceOptimizer.Output.PRESERVE,
+                AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE);
+    }
+
+    private static String cli(final int expected, final String... args) {
+        final var data = new ByteArrayOutputStream();
+        try (final var out = new PrintStream(data)) {
+            final int status = AsmCli.run(args, out, out);
+            assertEquals(expected, status, data.toString());
+        }
+        return data.toString();
+    }
+
+    @Test
+    void rejectsAliasesAndInvalidOptions() throws IOException {
+        final var input = Files.writeString(dir.resolve("main.asm"), "ret\n");
+        final var file = input.toString();
+        assertTrue(cli(1, file, "-o", file).contains("--in-place"));
+        cli(1, file, "--in-place", "-o", dir.resolve("other.asm").toString());
+        cli(1, file, "--bits", "64", "--format", "win32");
+        cli(1, file, "--goal", "wrong");
+        cli(1, file, "--unknown");
+        assertTrue(cli(0, "--help").contains("--preview"));
+        assertEquals("ret\n", Files.readString(input));
+    }
+
+    @Test
+    @Tag("native")
+    void previewSaveAndAtomicReplacement() throws IOException {
+        final var text = "bits 32\r\n  mov eax,eax  ; keep\r\n  add eax,1\r\n  ret\r\n";
+        final var input = Files.writeString(dir.resolve("my file.asm"), text);
+        final var expected = text.replace("mov eax,eax", "");
+        final var optimizer = optimizer();
+        final var preview = optimizer.preview(input, null);
+        assertFalse(preview.saved());
+        assertEquals(dir.resolve("my file.optimized.asm"), preview.destination());
+        assertFalse(Files.exists(preview.destination()));
+        assertEquals(text, Files.readString(input));
+        assertEquals(2, preview.before().bytes() - preview.after().bytes());
+        assertTrue(preview.diff().contains("-  mov eax,eax  ; keep"));
+        assertTrue(preview.diff().contains("+    ; keep"));
+        assertEquals(AsmVerification.Verdict.PROVED, preview.verification().verdict());
+        final var saved = optimizer.save(input, null);
+        assertTrue(saved.saved());
+        assertEquals(expected, Files.readString(saved.destination()));
+        assertEquals(text, Files.readString(input));
+        assertTrue(cli(0, input.toString(), "--in-place", "--preview").startsWith("Preview " + input + "\n"));
+        assertEquals(text, Files.readString(input));
+        cli(0, input.toString(), "--in-place");
+        assertEquals(expected, Files.readString(input));
+    }
+
+    @Test
+    @Tag("native")
+    void includesMacrosDefinitionsAndBothOutputs() throws IOException {
+        final var includes = Files.createDirectory(dir.resolve("include path"));
+        final var macro = """
+                %macro copy 2
+                    mov %1, %2
+                %endmacro
+                """;
+        final var inc = Files.writeString(includes.resolve("common.inc"), macro);
+        final var text = """
+                bits 32
+                %include "common.inc"
+                copy eax,eax ; keep when preserving
+                copy ecx,ebx
+                %ifdef FAST
+                    add eax,7
+                %else
+                    sub eax,2
+                %endif
+                ret
+                """;
+        final var path = Files.writeString(dir.resolve("example.asm"), text);
+        final var out = Files.writeString(dir.resolve("result.asm"), "sentinel");
+        final var preview = cli(0, path.toString(), "--preview", "-o", out.toString(), "-I" + includes,
+                "-DFAST", "--goal", "balanced", "--cpu", "zen5");
+        assertTrue(preview.contains("Skipped"), preview);
+        assertTrue(preview.contains("estimated cycles"));
+        assertEquals("sentinel", Files.readString(out));
+        for (final boolean fast : List.of(true, false)) {
+            final var args = new ArrayList<>(List.of(path.toString(), "-I", includes.toString(), "--output",
+                    out.toString(), "--features", "sse2,x87", "--format", "win32", "--bits", "32",
+                    "--output-mode", "expanded", "--goal", "size"));
+            if (fast) args.addAll(List.of("--define", "FAST=1"));
+            assertTrue(cli(0, args.toArray(String[]::new)).contains("PROVED"));
+            final var standalone = Files.readString(out);
+            assertFalse(standalone.contains("%"));
+            assertFalse(standalone.contains("mov eax, eax"));
+            assertTrue(standalone.contains(fast ? "add eax, 7" : "sub eax, 2"));
+        }
+        cli(1, path.toString(), "-I" + includes, "-o", inc.toString());
+        assertEquals(macro, Files.readString(inc));
+        assertEquals(text, Files.readString(path));
+    }
+
+    @Test
+    @Tag("native")
+    void formatsAndFeatureChecks() throws IOException {
+        final var input = dir.resolve("file.asm");
+        final var out = dir.resolve("out.asm");
+        Files.writeString(input, "mov ax,ax\nret\n");
+        cli(0, input.toString(), "-o", out.toString(), "--bits", "16", "--format", "bin");
+        assertEquals("\nret\n", Files.readString(out));
+        Files.writeString(input, "bits 64\naddpd xmm0,xmm1\nret\n");
+        cli(1, input.toString(), "-o", out.toString(), "--bits", "64");
+        assertEquals("\nret\n", Files.readString(out));
+        final var report = cli(0, input.toString(), "-o", out.toString(), "--format", "win64",
+                "--features", "sse2", "--goal", "speed");
+        assertTrue(report.contains("INCONCLUSIVE"));
+        assertEquals(Files.readString(input), Files.readString(out));
+    }
+
+    @Test
+    @Tag("native")
+    void failureLeavesBothFilesUntouched() throws IOException {
+        final var input = dir.resolve("main.asm");
+        final var out = Files.writeString(dir.resolve("existing.asm"), "unchanged");
+        for (final var invalid : List.of("unknown eax\n", "%include \"absent.inc\"\n", "db 300\n")) {
+            Files.writeString(input, invalid);
+            final var message = cli(1, input.toString(), "-o", out.toString());
+            if (invalid.startsWith("db")) assertTrue(message.contains("NASM failed"), message);
+            cli(1, input.toString(), "--in-place");
+            assertEquals(invalid, Files.readString(input));
+            assertEquals("unchanged", Files.readString(out));
+        }
+    }
+
+    @Test
+    @Tag("native")
+    void rejectDefinitionThatReinterpretsNewInstruction() throws IOException {
+        final var text = "mov eax,0\nadd ebx,1\nret\n";
+        final var input = Files.writeString(dir.resolve("in.asm"), text);
+        final var out = Files.writeString(dir.resolve("out.asm"), "keep");
+        for (final var args : List.of(List.of("-o", out.toString()), List.of("--in-place"))) {
+            final var command = new ArrayList<>(args);
+            command.addAll(List.of(input.toString(), "--output-mode", "expanded", "-Dxor=or"));
+            assertTrue(cli(1, command.toArray(String[]::new)).contains("change the expansion"));
+            assertEquals(text, Files.readString(input));
+            assertEquals("keep", Files.readString(out));
+        }
+    }
+
+    @Test
+    @Tag("native")
+    void relocatedOutputCannotSilentlyPickAnotherInclude() throws IOException {
+        final var other = Files.createDirectory(dir.resolve("other"));
+        final var file = Files.writeString(dir.resolve("in.asm"), "%include \"values.inc\"\nret\n");
+        Files.writeString(dir.resolve("values.inc"), "add eax,1\n");
+        Files.writeString(other.resolve("values.inc"), "add eax,2\n");
+        final var out = Files.writeString(other.resolve("out.asm"), "old");
+        assertThrows(IOException.class, () -> optimizer().save(file, out));
+        assertEquals("old", Files.readString(out));
+        assertEquals("%include \"values.inc\"\nret\n", Files.readString(file));
+    }
+}

@@ -390,6 +390,159 @@ final var smallest = comparison.selected().get(AsmOptimizationGoal.SIZE);
 
 Använd en anonym registersekvens med högst sex instruktioner. `enumerated()` räknar även förslag som föll bort i de tolv konkreta proven. `candidates()` innehåller de återstående förslagen med NASM-byte, uppskattade cykler, verifieringstid och utfall. SIZE, SPEED och BALANCED delar mätningar och bevis och väljer var för sig mot originalets kostnad. Verifieringstiden påverkar inte rangordningen. Om inget bevisat förslag förbättrar målet behålls indata.
 
+## NASM-källtext och direktiv (fas 23)
+
+Paketet `org.dru.agm.asm.source` har ett eget immutabelt källträd. Det kan läsas innan processorläge, definitioner och sökvägar är kända.
+
+```java
+final var source = AsmSourceFile.read(Path.of("module.asm"));
+final var original = source.text();
+final var rendered = source.render();
+for (final var token : source.tokens()) {
+    final var span = token.span();
+    assert token.text().equals(original.substring(span.start(), span.end()));
+}
+source.write(Path.of("copy.asm"));
+```
+
+`read` känner igen BOM för UTF-8, UTF-16 och UTF-32 i båda byteordningarna där det är relevant. Utan BOM används UTF-8. Ange exempelvis `AsmSourceFile.read(path, Charset.forName("windows-1252"))` för en äldre fil. Avkodningsfel ger ett undantag. `parse(path, text)` tar redan avkodad text utan BOM och använder UTF-8 vid utskrift. `render()` går igenom källträdet och fogar samman originaltoken. `bytes()` och `write(path)` behåller kodning och eventuell BOM. Om teckenkodaren skulle ändra byteföljden vid en oförändrad text bevaras originalbyten. `write` skriver till angiven sökväg och ersätter en eventuell befintlig fil.
+
+`AsmSourceSpan` innehåller filsökväg, fysisk startrad och startkolumn från 1. En tabulator räknas som ett tecken. Textintervallet är nollbaserat med exklusivt slut och räknas i UTF-16-enheter utan BOM, precis som `String.substring`. Ett block omfattar öppningsraden till och med avslutningsradens radslut om det finns.
+
+En `AsmSourceLine` motsvarar en logisk rad. `tokens()` behåller även indrag, kommentarer, tomrader och radslut. `content()` ger de betydelsebärande token. `text()` på ett token ger exakt stavning, medan `value()` tar bort fortsättningsmarkeringar. En fortsättning mellan token har egen typ och en fortsättning mitt i en sträng eller ett namn ingår i dess intervall. Ordningen följer [NASM:s beskrivning av radfortsättning och kommentarer](https://www.nasm.us/doc/nasm05.html). Talformat och operatorer följer [NASM:s uttryckssyntax](https://www.nasm.us/doc/nasm03.html). Lexersteget bevarar stavningen utan att beräkna uttryck eller kontrollera talens värde.
+
+`AsmSourceVisitor` besöker alla rader i källordning, inklusive varje gren i `AsmConditionalNode`, makrokroppar och upprepningar. `AsmDefineNode` behåller allt efter namnet, inklusive eventuell parameterlista. `AsmMacroCallNode` markerar möjliga anrop utifrån namn i filens `%macro` och `%imacro`, även vid framåtreferenser och efter en etikett med kolon. Okända direktiv, vanlig assembler och oavslutade blockmarkörer behålls som `AsmRawLineNode`. Villkoren utvärderas inte, inkluderade filer öppnas inte och makron expanderas först i fas 24. Källnoderna är fristående från `AsmNode` och de exekverbara instruktionernas visitors.
+
+## Preprocessor och makroexpansion (fas 24)
+
+`AsmPreprocessorVisitor` i `org.dru.agm.asm.source` bearbetar ett källträd i källordning. Varje körning får egna definitioner, makron och räknare. Samma källträd kan därför köras med flera konfigurationer.
+
+```java
+final var source = AsmSourceFile.read(Path.of("asm/main.asm"));
+final var options = new AsmPreprocessorVisitor.Options(
+        Map.of("DEBUG", "1", "WIDTH", "32"), List.of(Path.of("asm/include")),
+        StandardCharsets.UTF_8, 64, 4_000_000);
+final var expanded = AsmPreprocessorVisitor.preprocess(source, options);
+for (final var line : expanded.lines()) {
+    System.out.println(line.origin() + "  " + line.text());
+    for (final var frame : line.trace())
+        System.out.println(frame.kind() + "  " + frame.definition() + "  " + frame.invocation());
+}
+```
+
+`preprocess(source)` startar utan fördefinitioner eller extra kataloger. Konstruktorn `Options(definitions, includePaths)` använder UTF-8 som reservkodning för inkluderade filer, maximalt djup 64 och en budget på 4 000 000 enheter. Huvudfilens katalog fungerar som arbetskatalog. Därefter provas sökvägarna i listans ordning. Relativa sökvägar i listan räknas från Java-processens arbetskatalog. NASM-jämförelsen använder samma [sökordning för inkluderade filer](https://www.nasm.us/doc/nasm05.html). Endast aktiva `%include` läser filer. Källträdet för varje fil återanvänds inom körningen och utvärderas på nytt vid varje inkludering.
+
+- `%define` och `%idefine` expanderas vid användning, även med namngivna parametrar i parentes. `%undef` tar bort definitionen. `%assign` utvärderas direkt. Uttryck använder 64-bitars heltal med omslag, NASM:s talbaser, korta ASCII-konstanter och [operatorer för heltalsuttryck](https://www.nasm.us/doc/nasm03.html). Division och rest med ett operatortecken är osignerade, med två tecken signerade.
+- `%if`, `%ifdef`, `%ifndef`, `%elif`, `%elifdef`, `%elifndef` och `%else` väljer den första aktiva grenen. Resterande villkor utvärderas inte.
+- `%macro` och `%imacro` stöder fast antal argument, intervall och standardargument. Anrop slås upp vid användning så att även makron från inkluderade filer kan användas. `%0`, `%1`, `%{1}`, grupperade argument, `%+`, makrolokala etiketter med `%%` och nästlade `%rep` stöds. Upprepningsantalet beräknas vid inträdet.
+
+`AsmExpansion` innehåller logiska rader med token. `origin()` anger radens eller tokenets källintervall. `trace()` anger definitioner, anrop, inkluderingar och upprepningar. Fördefinitioner får det syntetiska filnamnet `__defines__.asm`. `text()` separerar token med mellanslag och rader med LF. Använd fas 23:s källträd när ursprunglig formatering behövs.
+
+Budgeten begränsar både resultatets storlek och arbetet under expansionen. Den belastas bland annat för besökta noder, upprepningar även med tom kropp, bearbetade token, spårningsposter och utmatade UTF-16-enheter. `AsmPreprocessorException` anger fil, rad, kolumn, spår och feltyp (`LIMIT`, `INCLUDE`, `SYNTAX` eller `UNSUPPORTED`). Aktiv syntax utanför urvalet, exempelvis `%rotate`, `%ifidn`, överlagrade makron och giriga parametrar, avbryter expansionen med diagnostik. Vanliga assembleridentifierare lämnas till parsern i fas 25.
+
+`AsmPreprocessorNativeTest` jämför token rad för rad med `nasm -E` med samma `-D` och `-I`. Testet bortser från NASM:s `%line`-markörer, tomrader och mellanrum mellan token. Det prövar bland annat ändrad sökordning, inaktiva grenar, makrolokala etiketter och aritmetik.
+
+## Från expanderad NASM till assemblerträd (fas 25)
+
+```java
+final var source = AsmSourceFile.read(Path.of("module.asm"));
+final var expansion = AsmPreprocessorVisitor.preprocess(source);
+final var target = new AsmTarget(AsmMode.BITS64, Set.of(AsmFeature.X87, AsmFeature.SSE2));
+final var parsed = AsmNasmParser.parse(expansion, target);
+final var text = AsmNasmWriterVisitor.generate(parsed.program(), AsmNasmFormat.WIN64);
+```
+
+`AsmNasmParser` i `source` kontrollerar varje BITS mot modulens mål. SECTION och SEGMENT kan återöppna sektioner. Utan sektionsdirektiv börjar koden i .text. GLOBAL och EXTERN anger bindning. Skriv etiketter med kolon, valfritt före data och reservationer. En lokal etikett som `.done` under `entry` får namnet `entry.done`. Makrolokala namn med `..@` behåller sin egen räckvidd.
+
+Ange funktionsgränser som tredje argument, exempelvis `List.of(new AsmNasmParser.FunctionRange("first", "second"), new AsmNasmParser.FunctionRange("second", null))`. Slutetiketten ingår i nästa intervall och null betyder sektionsslut. Använd `parsed.requireFunctions()` inför pass som kräver fullständig funktionsindelning av körbara sektioner. Varken GLOBAL eller RET skapar automatiskt en funktion.
+
+Instruktionstabellen avgör tillåtna former och hjälper till att härleda minnesstorlek. Ange storleken vid tvetydighet. Parsern stöder heltalsuttryck, en symbol med konstant tillägg, bas och skalat index samt REL, ABS och DEFAULT REL i 64-bitarsläge. Sätt parenteser kring skift och bitoperationer i sammansatta adresser. Data stöder heltal, enkla eller dubbla citattecken med UTF-8 och symbolvärden i DW, DD och DQ. `AsmDataNode.references()` anger vilka element som ersätter nollor i bytefältet. ALIGN kan ange ett fyllnadsbyte med DB. Använd ALIGNB i BSS.
+
+Den här delmängden utelämnar bland annat layoututtryck med $ och $$, symbolskillnader, flyttalsliteraler, tvingad omedelbar operandbredd och byte av processorläge i samma modul. `AsmNasmParser.ParseException.line()` ger ursprungsrad, tokenintervall och expansionsspår. `parsed.origins()` kopplar de skapade instruktionerna till motsvarande rader. NASM-testerna jämför hela 16-bitars binärfilen och Win32- och Win64-objekten inklusive symboler och relokeringar. Endast COFF-tidsstämpeln normaliseras.
+
+## Optimering med bevarad källstruktur (fas 26)
+
+```java
+final var options = new AsmPreprocessorVisitor.Options(Map.of("FAST", "1"), List.of(Path.of("inc")));
+final var result = AsmSourceOptimizer.optimize(source, options, target,
+        AsmNasmFormat.WIN64, AsmSourceOptimizer.Output.PRESERVE);
+final var rewritten = result.file().orElseThrow();
+```
+
+`AsmSourceOptimizer` arbetar i minnet. `PRESERVE` returnerar huvudfilen med direktiv, kommentarer, indrag, radslut, teckenkodning och eventuell BOM. `edits()` anger halvöppna intervall i ursprungstexten och ersättningstext. När en instruktion tas bort lämnas etikett, omgivande blanktecken och radkommentar kvar. Vid lika många token återanvänds mellanrummen inom instruktionen. En annan operandstruktur kan ge ny formatering inom det ersatta intervallet.
+
+För vanlig assembler avgränsar oförändrade noder borttagningar och enskilda ersättningar. Hela ändringen läses in med samma inställningar och jämförs med den planerade NASM-utskriften. Vid tveksam koppling mellan instruktioner eller delad källkod prövas bara oberoende borttagningar av redundanta MOV mellan samma register. Makron, upprepningar, definitionsexpansioner, inkluderade filer och fortsättningsrader skyddas. Vid villkor eller externa definitioner krävs att alternativen kan kontrolleras som enkla registerinstruktioner med eventuella konstanter. Inaktiva grenar ändras aldrig. En inkluderad fil kan själv införa villkor och blockerar därför redigering i huvudfilen.
+
+`EXPANDED` ger fristående NASM i UTF-8 för vald konfiguration. Optimeringen arbetar på den expanderade koden. Här genereras hela filen på nytt och listan med källredigeringar är tom. Indirekta hopp och anrop, observerbara kodadresser och layoutberoenden stoppar optimeringen i båda lägena. Vid okänd syntax behåller `PRESERVE` originalet och `EXPANDED` ger ett tomt `Optional`. Läs `skipped()` för källintervall, orsak och expansionsspår.
+
+## Läs, optimera och spara en ASM-fil (fas 27)
+
+Bygg verktyget med Java 25 och använd NASM med stöd för `--bits` (testat med 3.02). Kör från projektroten i PowerShell.
+
+```powershell
+./gradlew.bat installDist
+./build/install/agm/bin/agm.bat examples/optimize.asm -I examples/include -DFAST --output-mode expanded --goal size --preview
+```
+
+Ta bort `--preview` för att skriva `examples/optimize.optimized.asm`. Utelämna `-DFAST` för att välja grenen där aritmetikflaggorna bevaras. Kör med `--help` för en översikt.
+
+| Argument | Betydelse |
+|---|---|
+| Första sökvägen | Indata. Relativa sökvägar i kommandot utgår från aktuell katalog. |
+| `-o FIL` eller `--output FIL` | Välj utfil. Standard är en syskonfil med ändelsen `.optimized.asm`. Befintlig utfil ersätts vid lyckad sparning. |
+| `--in-place` | Ersätt indata atomiskt. Kan kombineras med `--preview`. Får inte kombineras med `-o`. |
+| `--bits 16\|32\|64` | Standard är 32, eller 64 vid uttryckligt win64. BITS i filen ska stämma med målet. |
+| `--format bin\|win32\|win64` | Standard är bin för 16 bitar och motsvarande Win-format för 32 och 64 bitar. |
+| `--features x87,mmx,sse,sse2,cmov` | Välj tillägg. Listan är tom från början. |
+| `-D NAMN=VÄRDE`, `-I KATALOG` | Kan upprepas. Ett utelämnat värde blir 1. Filens katalog söks före angivna sökvägar. |
+| `--output-mode preserve\|expanded` | Standard är preserve. Expanded skriver en fristående fil för vald konfiguration. |
+| `--goal size\|speed\|balanced` | Kostnadsmål för sökningen i fas 15. Standard är balanced. |
+| `--cpu skylake\|zen5` | Profil för uppskattade cykler. Standard är skylake. |
+
+Java-API:t finns i `org.dru.agm.asm.source`.
+
+```java
+final var optimizer = new AsmFileOptimizer(
+        new AsmTarget(AsmMode.BITS32, Set.of()), AsmNasmFormat.WIN32,
+        new AsmPreprocessorVisitor.Options(Map.of("FAST", "1"), List.of(Path.of("examples/include"))),
+        AsmSourceOptimizer.Output.EXPANDED, AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE);
+final var input = Path.of("examples/optimize.asm");
+final var report = optimizer.preview(input, null);
+System.out.println(report.summary());
+```
+
+Använd `save(input, destination)` för separat fil, med null för standardnamnet. `previewReplacement(input)` och `replaceOriginal(input)` gäller originalfilen. Varje anrop läser filerna på nytt. Förhandsgranskningen visar en textdiff, överhoppade rader, uppskattade cykler och NASM:s byteantal för binärfilen eller de initialiserade sektionerna i COFF.
+
+Verktyget läser in de kodade resultatbyten med målfilens sökväg och kontrollerar att flytt eller definitioner inte ändrar expansionen. NASM assemblerar både in- och utdata med samma läge, format, definitioner och sökvägar. Använd NASM-läsbar källtext, helst UTF-8. `PROVED` gäller modellen och gränserna i rapporten. `INCONCLUSIVE` tillåter sparning efter övriga kontroller, exempelvis för publika symboler utanför Z3-modellen. `COUNTEREXAMPLE` stoppar sparningen. En temporär fil i målkatalogen kontrolleras mot de verifierade byten före atomiskt namnbyte. Saknas stöd för atomiskt namnbyte avbryts sparningen.
+
+## 4klang i Win32
+
+Kör från projektroten med de två lokala referensfilerna i `.local/4klang/`. Katalogen ignoreras av Git. Spara alltid en kopia utanför `build/` innan du kör `clean` eller `installDist`, eftersom Gradle kan ersätta installationskatalogen.
+
+```powershell
+./gradlew.bat test nativeTest
+./gradlew.bat installDist
+./build/install/agm/bin/agm.bat .local/4klang/4klang.asm --features x87,cmov --preview
+./build/install/agm/bin/agm.bat .local/4klang/4klang.asm --features x87,cmov -D USE_SECTIONS=1 --output-mode expanded -o .local/4klang/standalone.asm
+```
+
+Standardläget är 32 bitar och Win32. `FCMOVB` och `FCMOVNB` kräver både x87 och CMOV. Med bevarad källstruktur lämnar AGM den här modulen byteidentisk eftersom den har indirekta anrop och layoutberoenden. `expanded` skriver ett fristående program med den valda konfigurationen. `INCONCLUSIVE` gäller den symboliska verifieringen. Objektjämförelsen i integrationstestet kontrollerar genereringen separat.
+
+Parsern räknar byteoffset för lokala fält i `STRUC` med startvärde noll, reservationer och `ENDSTRUC`. Fälten, den automatiska storleken och absoluta heltalsuttryck med `EQU` lagras i `AsmSymbolTable.constants()`. Fältstorlekar måste vara kända vid definitionen. Relokerbara `EQU` stöds inte. Decimaler i `DD` läses som IEEE 754 binary32. `SHORT` och implicit ST0 för x87-aritmetik bevaras vid generering. Stränginstruktionerna använder 32-bitars adresser här. Riktningsflaggan ingår inte i AGM:s aritmetiska flaggmodell.
+
+### Referensfiler och jämförelse
+
+De lokala filerna saknar entydig versions- och licensuppgift. Följande SHA-256 identifierar det testade paret. Filerna distribueras inte med projektet.
+
+| Fil | SHA-256 |
+| --- | --- |
+| `4klang.asm` | `63F64B28B9A5062B71433FA57A95D612F5CAEB0F4DE93D18C3FD1F34FB77856D` |
+| `4klang.inc` | `A307E62453BFE06F00B6CC1B14D1C4144FD203C2614AD1B167EB9F7E03AC338C` |
+
+`AsmKlangTest.roundTrip` använder NASM från `PATH` eller `NASM_EXE` (testat med 3.02). Testet hoppas över om huvudfilen saknas. Varje körning kopierar paret till en temporär katalog och kör `nasm -E -f win32` och `nasm -f win32` där, först utan definitioner och sedan med `-DUSE_SECTIONS=1`. NASM:s varningar för kolonlösa etiketter finns i testrapporten. Vid expansionsjämförelsen normaliseras blanktecken, radmarkörer, direktivklamrar och NASM:s expansion av strukturer.
+
+Den genererade filen assembleras i en separat katalog utan inkluderingsfil eller definitioner. Testet jämför sektionsordning, attribut inklusive justering, storlekar, alla initialiserade byte och relokeringarnas position, typ och målsymbol. Symboler jämförs med namn, värde, sektionsnummer, typ och lagringsklass oberoende av tabellordning. Tidsstämpel, filpositioner, strängtabellens offset och hjälpposter med bland annat källfilnamn ingår inte i jämförelsen.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

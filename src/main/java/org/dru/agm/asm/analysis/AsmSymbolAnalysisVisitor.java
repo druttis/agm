@@ -12,6 +12,7 @@ import java.util.*;
 /** One reference per operand occurrence, including repeated uses of shared AST nodes. */
 public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, AsmTarget> {
     public enum Use { BRANCH, CALL, ADDRESS, MEMORY }
+    /** Instruction is -1 for a symbolic data element. */
     public record Reference(int instruction, AsmSymbol symbol, long addend, Use use) {}
     public record Result(List<Reference> references, Set<AsmFeature> features, boolean indirectControl) {}
 
@@ -30,10 +31,15 @@ public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, Asm
     }
 
     @Override
+    public Void visitDataNode(final AsmDataNode node, final AsmTarget target) {
+        for (final var ref : node.references().values())
+            references.add(new Reference(-1, ref.symbol(), ref.addend(), Use.ADDRESS));
+        return null;
+    }
+
+    @Override
     public Void visitInstructionNode(final AsmInstructionNode node, final AsmTarget target) {
-        final var feature = AsmInstructions.resolve(node, target).feature();
-        if (feature != null)
-            features.add(feature);
+        features.addAll(AsmInstructions.resolve(node, target).requiredFeatures());
         final var use = switch (AsmEffects.analyze(node, target).flow()) {
             case BRANCH, JUMP -> Use.BRANCH;
             case CALL -> Use.CALL;

@@ -52,7 +52,7 @@ public final class AsmBranchOptimizer extends AsmRewriterVisitor<Void> {
         final var symbols = program.symbols();
         final var retained = symbols.symbols().values().stream().filter(s -> !pass.removed.contains(s)).toList();
         return new AsmProgramNode(program.target(), new AsmSymbolTable(retained,
-                List.copyOf(symbols.exports().values())), result.sections());
+                List.copyOf(symbols.exports().values()), symbols.constants()), result.sections());
     }
 
     @Override

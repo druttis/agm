@@ -189,6 +189,38 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                         used.add(CF);
                     defined.add(CF);
                 }
+                case PUSHAD, POPAD -> {
+                    stack(mode, op == PUSHAD);
+                    (op == PUSHAD ? reads : writes).addAll(EnumSet.of(EAX, EBX, ECX, EDX, ESI, EDI, EBP));
+                }
+                case LODSB, LODSW, LODSD -> {
+                    reads.add(ESI);
+                    writes.add(ESI);
+                    writes.add(op == LODSB ? AL : op == LODSW ? AX : EAX);
+                    load = true;
+                }
+                case SCASD -> {
+                    reads.add(EAX);
+                    reads.add(EDI);
+                    writes.add(EDI);
+                    load = true;
+                    defined.addAll(EnumSet.allOf(Flag.class));
+                }
+                case REP_STOSD -> {
+                    reads.addAll(EnumSet.of(EAX, EDI, ECX));
+                    writes.addAll(EnumSet.of(EDI, ECX));
+                    store = true;
+                }
+                case BT -> {
+                    defined.add(CF);
+                    undefined.addAll(EnumSet.of(OF, SF, AF, PF));
+                }
+                case LOOPNE -> {
+                    reads.add(ECX);
+                    writes.add(ECX);
+                    branch(ZF);
+                }
+                case FCMOVB, FCMOVNB -> used.add(CF);
                 case PUSH, POP -> stack(mode, op == PUSH);
                 case JMP -> flow = Flow.JUMP;
                 case CALL -> {
@@ -212,12 +244,12 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     delta = 1;
                     writes.add(ST0);
                 }
-                case FST, FSTP, FISTP -> {
+                case FST, FIST, FSTP, FISTP -> {
                     reads.add(ST0);
-                    if (op != FST)
+                    if (op != FST && op != FIST)
                         delta = -1;
                 }
-                case FXCH, FABS, FCHS, FSQRT, FSIN, FCOS, FRNDINT, F2XM1,
+                case FIADD, FIMUL, FIDIV, FXCH, FABS, FCHS, FSQRT, FSIN, FCOS, FRNDINT, F2XM1,
                      FADD, FSUB, FSUBR, FMUL, FDIV, FDIVR, FPREM, FPREM1, FSCALE -> {
                     if (form.operands().size() < 2) {
                         reads.add(ST0);

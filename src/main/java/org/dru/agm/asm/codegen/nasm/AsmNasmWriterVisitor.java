@@ -41,12 +41,20 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         return writer.output.toString();
     }
 
+    /** Render one already validated instruction for a source edit. */
+    public static String instruction(final AsmInstructionNode node, final AsmMode mode) {
+        final var writer = new AsmNasmWriterVisitor(AsmNasmFormat.BIN, mode);
+        writer.visitInstructionNode(node, null);
+        return writer.output.toString().strip();
+    }
+
     private static String lower(final Enum<?> token) {
         return token.name().toLowerCase(Locale.ROOT);
     }
 
     private static String name(final AsmSymbol symbol) {
         final var id = symbol.name();
+        if (id.startsWith("..@") && IDENTIFIER.matcher(id).matches()) return id;
         if (!IDENTIFIER.matcher(id).matches() || id.startsWith(".."))
             throw new IllegalArgumentException("Invalid NASM identifier: " + id);
         // Dot-prefixed labels are module-local in AGM, independent of NASM's preceding label.
@@ -62,6 +70,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
     @Override
     public Void visitProgramNode(final AsmProgramNode node, final Void context) {
         output.append("bits ").append(mode.defaultAddressSize().bits()).append('\n');
+        node.symbols().constants().forEach((name, value) ->
+                output.append(name).append(" equ ").append(value).append('\n'));
         for (final var symbol : node.symbols().symbols().values()) {
             final var id = name(symbol);
             if (symbol.binding() == AsmBinding.EXTERN && format == AsmNasmFormat.BIN)
@@ -92,7 +102,9 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         section = node.section();
         if (!SECTION.matcher(section.name()).matches())
             throw new IllegalArgumentException("Invalid NASM section: " + section.name());
-        output.append("\nsection ").append(section.name()).append(' ').append(attributes()).append('\n');
+        output.append("\nsection ").append(section.name()).append(' ').append(attributes());
+        if (section.alignment() != 0) output.append(" align=").append(section.alignment());
+        output.append('\n');
         return super.visitSectionNode(node, context);
     }
 
@@ -113,7 +125,9 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         final var flags = section.flags();
         final boolean bss = flags.contains(UNINITIALIZED);
         output.append(bss ? "    alignb " : "    align ").append(node.alignment());
-        if (!bss && !flags.contains(EXECUTE))
+        if (node.fill() != null)
+            output.append(", db ").append(node.fill());
+        else if (!bss && !flags.contains(EXECUTE))
             output.append(", db 0");
         output.append('\n');
         return null;
@@ -146,9 +160,14 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
                 output.append("    d").append(suffix(size)).append(' ');
             else
                 output.append(", ");
-            output.append("0x");
-            for (int j = size.bytes() - 1; j >= 0; j--)
-                output.append(HEX.toHexDigits(bytes[i + j]));
+            final var reference = node.references().get(i / size.bytes());
+            if (reference != null)
+                output.append(offset(name(reference.symbol()), reference.addend()));
+            else {
+                output.append("0x");
+                for (int j = size.bytes() - 1; j >= 0; j--)
+                    output.append(HEX.toHexDigits(bytes[i + j]));
+            }
             if ((i + size.bytes()) % 16 == 0 || i + size.bytes() == bytes.length)
                 output.append('\n');
         }
@@ -182,7 +201,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         output.append("    ");
         final var args = new StringJoiner(", ");
         String after = null;
-        for (final var operand : node.operands()) {
+        final boolean implicit = node.encoding() == AsmInstructionNode.Encoding.IMPLICIT_TOP;
+        for (final var operand : implicit ? node.operands().subList(1, 2) : node.operands()) {
             args.add(switch (operand) {
                 case AsmRegister r -> lower(r);
                 case AsmImmediate i -> Long.toString(i.value());
@@ -198,7 +218,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
                 default -> throw new IllegalArgumentException("Unsupported operand: " + operand);
             });
         }
-        output.append(lower(node.opcode()));
+        output.append(lower(node.opcode()).replace('_', ' '));
+        if (node.encoding() == AsmInstructionNode.Encoding.SHORT) output.append(" short");
         if (args.length() > 0)
             output.append(' ').append(args);
         output.append('\n');

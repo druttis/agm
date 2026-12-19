@@ -44,12 +44,15 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                     boundary();
                     executable = section.section().flags().contains(AsmSectionFlag.EXECUTE);
                 }
-                case AsmDataNode ignored -> {
-                    sensitive |= executable;
+                case AsmDataNode data -> {
+                    sensitive |= executable || !data.references().isEmpty();
                     boundary();
                 }
                 case AsmReserveNode ignored -> boundary();
-                case AsmAlignNode ignored -> padding.set(nodes.size());
+                case AsmAlignNode align -> {
+                    sensitive |= executable && align.fill() != null && align.fill() != 0x90;
+                    padding.set(nodes.size());
+                }
                 case AsmFunctionNode fn -> pending.add(fn.symbol());
                 case AsmLabelNode label -> pending.add(label.symbol());
                 case AsmInstructionNode instruction -> {
@@ -57,6 +60,9 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                         labels.put(symbol, nodes.size());
                     pending.clear();
                     nodes.add(instruction);
+                    // Reordering can put a fixed rel8 destination out of reach.
+                    sensitive |= instruction.encoding() == AsmInstructionNode.Encoding.SHORT
+                            || instruction.opcode() == AsmOpcode.LOOPNE;
                     for (final var operand : instruction.operands()) {
                         if (operand instanceof AsmSymbolReference ref && ref.addend() != 0
                                 || operand instanceof AsmMemory m && (m.base() == AsmRegister.RIP && m.symbol() == null

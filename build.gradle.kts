@@ -1,5 +1,11 @@
 plugins {
     `java-library`
+    application
+}
+
+application {
+    mainClass.set("org.dru.agm.asm.source.AsmCli")
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
 }
 
 group = "org.dru"
@@ -30,6 +36,7 @@ tasks.test {
 }
 
 tasks.register<Test>("nativeTest") {
+    inputs.files(fileTree(".local/4klang") { include("4klang.asm", "4klang.inc") })
     group = "verification"
     description = "Run integration tests that require NASM"
     testClassesDirs = sourceSets.test.get().output.classesDirs

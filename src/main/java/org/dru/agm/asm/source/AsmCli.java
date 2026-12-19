@@ -1,0 +1,119 @@
+package org.dru.agm.asm.source;
+
+import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
+import org.dru.agm.asm.optimization.*;
+import org.dru.agm.asm.source.AsmSourceOptimizer.Output;
+import org.dru.agm.asm.x86.*;
+
+import java.io.*;
+import java.nio.file.Path;
+import java.util.*;
+
+public final class AsmCli {
+    private static final String HELP = """
+            agm INPUT.asm [-o OUTPUT.asm | --in-place] [--preview]
+                --bits 16|32|64              default 32
+                --format bin|win32|win64     default from bits
+                --features x87,mmx,sse,sse2,cmov
+                -D NAME[=VALUE]              repeatable
+                -I DIRECTORY                 repeatable
+                --output-mode preserve|expanded
+                --goal size|speed|balanced
+                --cpu skylake|zen5
+            Defaults: preserve, balanced, skylake, separate INPUT.optimized.asm.
+            """;
+
+    private AsmCli() {}
+
+    public static void main(final String[] args) {
+        final int status = run(args, System.out, System.err);
+        if (status != 0) System.exit(status);
+    }
+
+    private static String value(final Deque<String> args, final String option) {
+        if (args.isEmpty() || args.getFirst().isBlank() || args.getFirst().startsWith("-"))
+            throw new IllegalArgumentException("Missing value for " + option);
+        return args.removeFirst();
+    }
+
+    private static String upper(final String text) {
+        return text.toUpperCase(Locale.ROOT);
+    }
+
+    static int run(final String[] arguments, final PrintStream out, final PrintStream err) {
+        final var args = new ArrayDeque<>(List.of(arguments));
+        if (args.contains("--help") || args.contains("-h")) {
+            out.print(HELP);
+            return 0;
+        }
+        try {
+            Path input = null;
+            Path destination = null;
+            boolean preview = false;
+            boolean replace = false;
+            AsmMode mode = null;
+            AsmNasmFormat format = null;
+            var goal = AsmOptimizationGoal.BALANCED;
+            var cpu = AsmProcessor.SKYLAKE;
+            var output = Output.PRESERVE;
+            final var features = EnumSet.noneOf(AsmFeature.class);
+            final var definitions = new LinkedHashMap<String, String>();
+            final var paths = new ArrayList<Path>();
+            while (!args.isEmpty()) {
+                final var option = args.removeFirst();
+                switch (option) {
+                    case "--preview" -> preview = true;
+                    case "--in-place" -> replace = true;
+                    case "-o", "--output" -> {
+                        if (destination != null) throw new IllegalArgumentException("Duplicate output");
+                        destination = Path.of(value(args, option));
+                    }
+                    case "--bits" -> mode = AsmMode.valueOf("BITS" + value(args, option));
+                    case "--format" -> format = AsmNasmFormat.valueOf(upper(value(args, option)));
+                    case "--output-mode" -> output = Output.valueOf(upper(value(args, option)));
+                    case "--goal" -> goal = AsmOptimizationGoal.valueOf(upper(value(args, option)));
+                    case "--cpu" -> cpu = AsmProcessor.valueOf(upper(value(args, option)));
+                    case "--features" -> {
+                        for (final var name : value(args, option).split(",", -1))
+                            features.add(AsmFeature.valueOf(upper(name.strip())));
+                    }
+                    case "-I", "--include" -> paths.add(Path.of(value(args, option)));
+                    case "-D", "--define" -> {
+                        final var pair = value(args, option).split("=", 2);
+                        if (definitions.putIfAbsent(pair[0], pair.length == 1 ? "1" : pair[1]) != null)
+                            throw new IllegalArgumentException("Duplicate definition " + pair[0]);
+                    }
+                    default -> {
+                        if (option.length() > 2 && (option.startsWith("-I") || option.startsWith("-D"))) {
+                            args.addFirst(option.substring(2));
+                            args.addFirst(option.substring(0, 2));
+                        } else {
+                            if (input != null || option.startsWith("-"))
+                                throw new IllegalArgumentException("Unexpected argument " + option);
+                            input = Path.of(option);
+                        }
+                    }
+                }
+            }
+            if (input == null || replace && destination != null) throw new IllegalArgumentException(HELP);
+            if (mode == null) mode = format == AsmNasmFormat.WIN64 ? AsmMode.BITS64 : AsmMode.BITS32;
+            if (format == null) format = switch (mode) {
+                case BITS16 -> AsmNasmFormat.BIN;
+                case BITS32 -> AsmNasmFormat.WIN32;
+                case BITS64 -> AsmNasmFormat.WIN64;
+            };
+            final var optimizer = new AsmFileOptimizer(new AsmTarget(mode, features), format,
+                    new AsmPreprocessorVisitor.Options(definitions, paths), output, goal, cpu);
+            final AsmFileOptimizer.Report report;
+            if (replace)
+                report = preview ? optimizer.previewReplacement(input) : optimizer.replaceOriginal(input);
+            else
+                report = preview ? optimizer.preview(input, destination) : optimizer.save(input, destination);
+            out.println(report.summary());
+            return report.verification().counterexample().isPresent() ? 1 : 0;
+        } catch (final IOException | IllegalArgumentException | IllegalStateException | UncheckedIOException e) {
+            err.println("agm: " + e.getMessage());
+            return 1;
+        }
+    }
+}

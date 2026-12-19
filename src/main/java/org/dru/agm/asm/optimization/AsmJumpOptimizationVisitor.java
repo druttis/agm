@@ -17,6 +17,6 @@ public final class AsmJumpOptimizationVisitor extends AsmInstructionPass {
         final var site = graph.sites().get(position);
         final var flow = site.effects().flow();
         return (flow == AsmEffects.Flow.JUMP || flow == AsmEffects.Flow.BRANCH)
-                && site.adjacentNext() && Integer.valueOf(position + 1).equals(site.target());
+                && site.effects().writes().isEmpty() && site.adjacentNext() && Integer.valueOf(position + 1).equals(site.target());
     }
 }

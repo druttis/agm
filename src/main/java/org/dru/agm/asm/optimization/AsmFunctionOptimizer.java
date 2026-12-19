@@ -232,7 +232,7 @@ public final class AsmFunctionOptimizer extends AsmRewriterVisitor<Void> {
         final var symbols = new ArrayList<>(node.symbols().symbols().values());
         symbols.removeAll(removed);
         helpers.forEach(fn -> symbols.add(fn.symbol()));
-        final var table = new AsmSymbolTable(symbols, List.copyOf(node.symbols().exports().values()));
+        final var table = new AsmSymbolTable(symbols, List.copyOf(node.symbols().exports().values()), node.symbols().constants());
         return new AsmProgramNode(node.target(), table, result.sections());
     }
 

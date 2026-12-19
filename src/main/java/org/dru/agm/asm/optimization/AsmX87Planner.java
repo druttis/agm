@@ -132,7 +132,7 @@ public final class AsmX87Planner {
                 return fragments.get(index++);
             }
         }.visitProgramNode(program, null);
-        final var table = new AsmSymbolTable(symbols, List.copyOf(program.symbols().exports().values()));
+        final var table = new AsmSymbolTable(symbols, List.copyOf(program.symbols().exports().values()), program.symbols().constants());
         final var lowered = new AsmProgramNode(program.target(), table, result.sections());
         if (nodes.stream().flatMap(n -> n.operands().stream()).noneMatch(o -> o instanceof AsmVirtualRegister && !virtual(o)))
             AsmControlFlow.build(lowered);

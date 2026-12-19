@@ -9,11 +9,26 @@ import java.util.Map;
 public final class AsmSymbolTable {
     private final Map<String, AsmSymbol> symbols;
     private final Map<String, AsmExport> exports;
+    private final Map<String, Long> constants;
+
+    public Map<String, Long> constants() {
+        return constants;
+    }
 
     public AsmSymbolTable(final List<AsmSymbol> symbols, final List<AsmExport> exports) {
+        this(symbols, exports, Map.of());
+    }
+
+    public AsmSymbolTable(final List<AsmSymbol> symbols, final List<AsmExport> exports,
+                          final Map<String, Long> constants) {
+        this.constants = Collections.unmodifiableMap(new LinkedHashMap<>(constants));
+        for (final var entry : constants.entrySet()) {
+            if (!entry.getKey().matches("[a-zA-Z_?][a-zA-Z0-9_.$#@?]*") || entry.getValue() == null)
+                throw new IllegalArgumentException("Invalid constant " + entry.getKey());
+        }
         final var byName = new LinkedHashMap<String, AsmSymbol>();
         for (final var symbol : symbols) {
-            if (byName.putIfAbsent(symbol.name(), symbol) != null)
+            if (constants.containsKey(symbol.name()) || byName.putIfAbsent(symbol.name(), symbol) != null)
                 throw new IllegalArgumentException("Duplicate symbol: " + symbol.name());
         }
         final var byExport = new LinkedHashMap<String, AsmExport>();

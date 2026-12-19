@@ -67,7 +67,7 @@ public record AsmInstructionSize(long bytes, List<Integer> lengths) {
         }
     }
 
-    private static long payload(final Path path, final AsmNasmFormat format) throws IOException {
+    public static long payload(final Path path, final AsmNasmFormat format) throws IOException {
         if (format == AsmNasmFormat.BIN)
             return Files.size(path);
         final var object = ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);

@@ -14,10 +14,19 @@ public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, 
         operands = List.copyOf(operands);
     }
 
+    public Set<AsmFeature> requiredFeatures() {
+        return switch (opcode) {
+            case FCMOVB, FCMOVNB -> Set.of(AsmFeature.X87, AsmFeature.CMOV);
+            default -> feature == null ? Set.of() : Set.of(feature);
+        };
+    }
+
     public boolean matches(final AsmInstructionNode node, final AsmTarget target) {
         if (opcode != node.opcode() || operands.size() != node.operands().size()
-                || !modes.contains(target.mode()) || feature != null && !target.supports(feature))
+                || !modes.contains(target.mode()))
             return false;
+        for (final var required : requiredFeatures())
+            if (!target.supports(required)) return false;
         boolean rex = false;
         boolean highByte = false;
         for (int i = 0; i < operands.size(); i++) {

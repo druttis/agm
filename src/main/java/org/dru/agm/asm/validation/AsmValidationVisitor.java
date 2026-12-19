@@ -81,7 +81,15 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
     }
 
     @Override
+    public Void visitAlignNode(final AsmAlignNode node, final Void context) {
+        if (node.fill() != null && section.flags().contains(UNINITIALIZED))
+            throw error("Cannot initialize alignment in BSS");
+        return null;
+    }
+
+    @Override
     public Void visitDataNode(final AsmDataNode node, final Void context) {
+        node.references().values().forEach(ref -> declared(ref.symbol()));
         if (!section.flags().contains(INITIALIZED))
             throw error("Initialized data in uninitialized section");
         return null;

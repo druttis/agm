@@ -1,0 +1,179 @@
+package org.dru.agm.asm.source;
+
+import org.dru.agm.asm.analysis.AsmSymbolAnalysisVisitor;
+import org.dru.agm.asm.ast.*;
+import org.dru.agm.asm.codegen.nasm.*;
+import org.dru.agm.asm.operand.*;
+import org.dru.agm.asm.source.AsmNasmParser.*;
+import org.dru.agm.asm.x86.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.*;
+import java.util.*;
+
+import static org.dru.agm.asm.x86.AsmMode.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AsmNasmParserTest {
+    private static final AsmTarget TARGET = new AsmTarget(BITS64, Set.of());
+
+    private static AsmExpansion expand(final String text) {
+        return AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("module.asm"), text));
+    }
+
+    @Test
+    void scopesAndExplicitFunctions() {
+        final var expansion = expand("""
+                [bits 64]
+                global one, two
+                one: jmp .done
+                .done: ret
+                two: jmp .done
+                .done: ret
+                """);
+        final var flat = AsmNasmParser.parse(expansion, TARGET);
+        assertThrows(IllegalStateException.class, flat::requireFunctions);
+        final var result = AsmNasmParser.parse(expansion, TARGET,
+                List.of(new FunctionRange("one", "two"), new FunctionRange("two", null)));
+        final var program = result.requireFunctions();
+        assertEquals(2, program.sections().getFirst().children().size());
+        assertEquals(List.of("one.done", "two.done"), AsmSymbolAnalysisVisitor.analyze(program)
+                .references().stream().map(r -> r.symbol().name()).toList());
+        assertThrows(ParseException.class, () -> AsmNasmParser.parse(expansion, TARGET,
+                List.of(new FunctionRange("one", null), new FunctionRange("two", null))));
+    }
+
+    @Test
+    void addressesAndRelocations() {
+        final var result = AsmNasmParser.parse(expand("""
+                section .text
+                mov eax, [rbx+4*rcx+table-(1<<3)]
+                section .data
+                table dq entry+8, 0
+                section .text
+                entry: lea rax, [rel table]
+                """), TARGET);
+        final var program = result.program();
+        final var code = program.sections().getFirst().children();
+        assertEquals(3, code.size());
+        final var mov = (AsmInstructionNode) code.getFirst();
+        assertEquals(2, result.origins().get(mov).origin().line());
+        assertEquals(new AsmMemory(AsmOperandSize.DWORD, null, AsmRegister.RBX, AsmRegister.RCX, 4,
+                -8, program.symbols().symbols().get("table")), mov.operands().getLast());
+        final var refs = AsmSymbolAnalysisVisitor.analyze(program).references();
+        assertEquals("entry", refs.getLast().symbol().name());
+        assertEquals(8, refs.getLast().addend());
+    }
+
+    @Test
+    void macroOriginsAndDefaultAddressing() {
+        final var parsed = AsmNasmParser.parse(expand("""
+                default rel
+                %macro readValue 0
+                    %%local: mov eax, [value]
+                    jnz %%local
+                %endmacro
+                readValue
+                readValue
+                mov ecx, [abs value]
+                section .data
+                value dd 42
+                """), TARGET);
+        final var code = parsed.program().sections().getFirst().children();
+        for (int i = 0; i < 2; i++) {
+            final var mov = (AsmInstructionNode) code.get(i * 3 + 1);
+            assertEquals(6 + i, parsed.origins().get(mov).trace().getFirst().invocation().line());
+            assertEquals(AsmRegister.RIP, ((AsmMemory) mov.operands().getLast()).base());
+        }
+        final var absolute = (AsmInstructionNode) code.getLast();
+        assertNull(((AsmMemory) absolute.operands().getLast()).base());
+        final var text = AsmNasmWriterVisitor.generate(parsed.program(), AsmNasmFormat.WIN64);
+        assertTrue(text.contains("..@0.local:"));
+        assertTrue(text.contains("..@1.local:"));
+    }
+
+    @Test
+    void diagnostics() {
+        for (final var invalid : List.of("bits 32", "mov eax,[rax*3]", "inc [rax]", "fld1",
+                "movaps xmm0,xmm1", "addpd xmm0,xmm1", "jmp missing", "dd missing", "section .bss\ndb 1",
+                "global missing", "x: nop\nx: nop", "mov eax,[rel rax]", "mov eax, [rax+rbx+rcx]"))
+            assertThrows(ParseException.class, () -> AsmNasmParser.parse(expand(invalid), TARGET), invalid);
+        final var error = assertThrows(ParseException.class, () -> AsmNasmParser.parse(expand("""
+                %macro bad 1
+                 mov eax, %1
+                %endmacro
+                bad unknown
+                """), TARGET));
+        assertTrue(error.getMessage().contains("module.asm:2"));
+        assertEquals(4, error.line().trace().getFirst().invocation().line());
+    }
+
+    @Test
+    @Tag("native")
+    void binary(@TempDir final Path dir) throws Exception {
+        compare(dir, BITS16, AsmNasmFormat.BIN, """
+                bits 16
+                section .text
+                start: mov ax, [bx+si+4]
+                a32 mov ax, [esi+ecx*2]
+                jmp .end
+                dw start+2
+                .end: ret
+                section .data
+                db 'abc', (2+3)*4, 0ffh
+                align 8, db 85
+                dw 'abc', -1
+                """);
+    }
+
+    @Test
+    @Tag("native")
+    void coff(@TempDir final Path dir) throws Exception {
+        for (final var mode : List.of(BITS32, BITS64)) {
+            final boolean wide = mode == BITS64;
+            compare(dir, mode, wide ? AsmNasmFormat.WIN64 : AsmNasmFormat.WIN32, """
+                    bits %d
+                    global entry
+                    extern helper
+                    section .text code
+                    entry:
+                        mov eax, [%sitems+4]
+                        fld dword [eax]
+                        fstp dword [eax]
+                        movups xmm0, [eax]
+                        addpd xmm0, xmm1
+                        jnz .done
+                        call helper
+                    .done: ret
+                    section .data data
+                    items: dd 1, 2
+                    align 16, db 0
+                    %s helper+4, entry
+                    section .bss bss
+                    buffer resd 11
+                    alignb 16
+                    """.formatted(wide ? 64 : 32, wide ? "rel " : "", wide ? "dq" : "dd"));
+        }
+    }
+
+    private static void compare(final Path dir, final AsmMode mode, final AsmNasmFormat format,
+                                final String source) throws Exception {
+        final var target = new AsmTarget(mode, Set.of(AsmFeature.X87, AsmFeature.SSE2));
+        final var program = AsmNasmParser.parse(expand(source), target).program();
+        final var generated = AsmNasmWriterVisitor.generate(program, format);
+        assertArrayEquals(assemble(dir, format, source), assemble(dir, format, generated), generated);
+    }
+
+    static byte[] assemble(final Path dir, final AsmNasmFormat format, final String text) throws Exception {
+        Files.writeString(dir.resolve("module.asm"), text);
+        final var process = new ProcessBuilder(System.getenv().getOrDefault("NASM_EXE", "nasm"),
+                "-Werror", "-f", format.format(), "-o", "module.obj", "module.asm")
+                .directory(dir.toFile()).redirectErrorStream(true).start();
+        final var diagnostics = new String(process.getInputStream().readAllBytes());
+        assertEquals(0, process.waitFor(), diagnostics + text);
+        final var bytes = Files.readAllBytes(dir.resolve("module.obj"));
+        if (format != AsmNasmFormat.BIN) Arrays.fill(bytes, 4, 8, (byte) 0); // COFF timestamp
+        return bytes;
+    }
+}

@@ -29,6 +29,15 @@ public final class AsmInstructions {
         for (final var form : forms(node.opcode()))
             if (form.matches(node, target))
                 return form;
+        for (final var form : forms(node.opcode())) {
+            if (!form.requiredFeatures().isEmpty()
+                    && form.matches(node, new AsmTarget(target.mode(), form.requiredFeatures()))) {
+                final var missing = EnumSet.copyOf(form.requiredFeatures());
+                missing.removeAll(target.features());
+                if (!missing.isEmpty())
+                    throw new IllegalArgumentException("Invalid " + node.opcode() + ", requires " + missing);
+            }
+        }
         throw new IllegalArgumentException("Invalid " + node.opcode() + " " + node.operands() + " for " + target);
     }
 
@@ -142,6 +151,12 @@ public final class AsmInstructions {
         for (final var op : List.of(JMP, CALL, JE, JNE, JZ, JNZ, JA, JAE, JB, JBE, JG, JGE, JL, JLE,
                 JO, JNO, JS, JNS, JP, JNP, JC, JNC))
             g.add(op, spec(SYMBOL, READ));
+        final var legacy32 = new Group(table, Set.of(BITS32), null);
+        for (final var op : List.of(PUSHAD, POPAD, LODSB, LODSW, LODSD, SCASD, REP_STOSD))
+            legacy32.add(op);
+        legacy32.add(LOOPNE, spec(SYMBOL, READ));
+        for (final var size : List.of(WORD, DWORD))
+            g.add(BT, mem(size, READ), reg(size, READ));
         g.add(RET);
         g.add(RET, imm(WORD));
         for (final var size : List.of(WORD, DWORD, QWORD)) {
@@ -169,6 +184,13 @@ public final class AsmInstructions {
             g.add(op);
         final var st = spec(ST, READ);
         final var top = spec(TOP, READ);
+        for (final var size : List.of(WORD, DWORD)) {
+            g.add(FIST, mem(size, WRITE));
+            for (final var op : List.of(FIADD, FIMUL, FIDIV))
+                g.add(op, mem(size, READ));
+        }
+        for (final var op : List.of(FCMOVB, FCMOVNB))
+            g.add(op, spec(TOP, READ_WRITE), st);
         g.add(FLD, st);
         g.add(FXCH, spec(ST, READ_WRITE));
         for (final var op : List.of(FST, FSTP))

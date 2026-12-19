@@ -45,7 +45,7 @@ public final class AsmLoopOptimizer extends AsmRewriterVisitor<Void> {
             symbols.removeAll(pass.removed);
             symbols.addAll(pass.added);
             result = new AsmProgramNode(program.target(), new AsmSymbolTable(symbols,
-                    List.copyOf(program.symbols().exports().values())), result.sections());
+                    List.copyOf(program.symbols().exports().values()), program.symbols().constants()), result.sections());
         }
         AsmValidationVisitor.validate(result);
         return result;

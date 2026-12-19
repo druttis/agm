@@ -59,7 +59,7 @@ class AsmFormTest {
                 count++;
                 for (final var mode : AsmMode.values()) {
                     final var node = sample(form, mode);
-                    final var target = new AsmTarget(mode, form.feature() == null ? Set.of() : Set.of(form.feature()));
+                    final var target = new AsmTarget(mode, form.requiredFeatures());
                     assertEquals(form.modes().contains(mode), form.matches(node, target), form::toString);
                     if (form.modes().contains(mode)) {
                         assertSame(form, AsmInstructions.resolve(node, target));
