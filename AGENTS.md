@@ -435,3 +435,28 @@ Fas 35 använder `AsmLinkedSize.search` för betrodda program. Sätt `AGM_CRINKL
 - [x] Kör valfria integrationstester separat där externa verktyg och referensfiler finns. Håll material med distributionsbegränsningar utanför publika artefakter.
 - [x] Lägg till `README.md` med installation, ett körbart CLI-exempel, verifieringslägen och länkar till [INSTRUCTIONS.md](INSTRUCTIONS.md).
 - [x] Definiera versionshantering och bygg en versionsmärkt distribution. Testa installation, förhandsgranskning och sparning i en ren miljö.
+
+### Fas 37 – Kod och data för bättre komprimering med Crinkler
+
+Inför `AsmOptimizationGoal.COMPRESSED_SIZE` för att minimera den färdiga filens storlek. Återanvänd kandidatsökningen från fas 34 och mätningen från fas 35. Håll komprimeringsmålet generellt och använd Crinkler som första referensverktyg.
+
+#### 37.1 – Instruktionsval och återkommande byte
+
+- [ ] Pröva alternativa registertilldelningar som ger återkommande byte i ModR/M och SIB. Respektera delregister, implicita registerkrav och anropskonventioner.
+- [ ] Jämför ekvivalenta instruktionsformer utifrån hur ofta deras kodningar och omgivande bytemönster förekommer i programmet.
+- [ ] Pröva olika sätt att bilda och återanvända konstanter med återkommande bitmönster. Kontrollera operandbredd, teckenutökning och flaggor.
+- [ ] Jämför upprepad kod och inlining med delade avslutningar och hjälpfunktioner. Behåll även större okomprimerade kandidater för provkomprimering.
+
+#### 37.2 – Ordning och sektionsindelning
+
+- [ ] Pröva att placera funktioner och basblock med liknande maskinkod nära varandra. Bevara publika ingångar och sekventiellt kontrollflöde.
+- [ ] Gruppera flyttbara data med liknande bytemönster. Bevara justering, åtkomsträttigheter och observerbara avstånd mellan symboler.
+- [ ] Variera kod- och dataplacering för att påverka hoppavstånd, adressförskjutningar och relokerade värden. Mät effekten efter länkning.
+- [ ] Jämför olika sektionsindelningar och objektordningar med länkarens egen omordning. Avstå när layoutberoenden eller indirekta referenser gör en flytt osäker.
+
+#### 37.3 – Sökning i två steg och verifiering
+
+- [ ] Bygg en snabb statistisk kostnadsmodell som kan rangordna tusentals kandidater utifrån bytefrekvenser och återkommande sekvenser. Mät hur väl rangordningen förutsäger Crinklers resultat på separata testprogram.
+- [ ] Provkomprimera originalet och de mest lovande verifierade kandidaterna med Crinkler. Ange reproducerbara budgetar för kandidatsökning och externa körningar. Låt uppmätt slutstorlek avgöra valet.
+- [ ] Testa varje regel med både en tillåten och en blockerad omskrivning. Kontrollera körbarhet och observerbara resultat enligt fas 31 och 35. Behåll originalet om ingen godkänd kandidat ger en mätbar besparing.
+- [ ] Jämför `COMPRESSED_SIZE` med `SIZE` och originalet på flera program. Redovisa uppskattad kostnad, objektstorlek, komprimerad filstorlek, söktid, antal provkomprimeringar och verifieringsstatus.
