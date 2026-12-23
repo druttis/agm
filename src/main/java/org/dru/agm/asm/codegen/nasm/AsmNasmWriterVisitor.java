@@ -70,6 +70,10 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
     @Override
     public Void visitProgramNode(final AsmProgramNode node, final Void context) {
         output.append("bits ").append(mode.defaultAddressSize().bits()).append('\n');
+        if (node.origin().isPresent()) {
+            if (format != AsmNasmFormat.BIN) throw new IllegalArgumentException("ORG requires BIN");
+            output.append("org ").append(node.origin().getAsLong()).append('\n');
+        }
         node.symbols().constants().forEach((name, value) ->
                 output.append(name).append(" equ ").append(value).append('\n'));
         for (final var symbol : node.symbols().symbols().values()) {
@@ -116,6 +120,11 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
 
     @Override
     public Void visitLabelNode(final AsmLabelNode node, final Void context) {
+        if (node.position() != null) {
+            output.append(name(node.symbol())).append(" equ ")
+                    .append(offset(node.position().sectionStart() ? "$$" : "$", node.position().addend())).append('\n');
+            return null;
+        }
         output.append(name(node.symbol())).append(":\n");
         return null;
     }
@@ -141,6 +150,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
             case QWORD -> 'q';
             case TWORD -> 't';
             case OWORD -> 'o';
+            case YWORD -> 'y';
+            case ENV28 -> throw new IllegalArgumentException("Invalid storage width");
         };
     }
 
@@ -182,17 +193,18 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         return expression + (displacement > 0 ? "+" : "") + displacement;
     }
 
-    private static String memory(final AsmMemory m, final boolean lea, final String after) {
+    private String memory(final AsmMemory m, final boolean lea, final String after) {
         final var terms = new StringJoiner("+");
         if (m.base() != null && m.base() != RIP)
             terms.add(lower(m.base()));
         if (m.index() != null)
             terms.add(lower(m.index()) + "*" + m.scale());
         if (m.symbol() != null)
-            terms.add(name(m.symbol()));
+            terms.add(name(m.symbol()) + (m.subtract() == null ? "" : "-" + name(m.subtract())));
         else if (m.base() == RIP)
             terms.add(after);
-        final var prefix = m.base() == RIP ? "rel " : "";
+        final var prefix = m.disp8() ? "byte " : m.base() == RIP ? "rel " :
+                mode == AsmMode.BITS64 && m.base() == null && m.index() == null ? "abs " : "";
         return (lea ? "" : lower(m.size()) + " ") + "[" + prefix + offset(terms.toString(), m.displacement()) + "]";
     }
 
@@ -207,7 +219,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         for (final var operand : implicit ? node.operands().subList(1, 2) : node.operands()) {
             args.add(switch (operand) {
                 case AsmRegister r -> lower(r);
-                case AsmImmediate i -> Long.toString(i.value());
+                case AsmImmediate i -> (node.encoding() == AsmInstructionNode.Encoding.SIGNED_BYTE ? "byte " : "")
+                        + i.value();
                 case AsmSymbolReference ref -> offset(name(ref.symbol()), ref.addend());
                 case AsmMemory m -> {
                     final var width = m.addressSizeIn(mode);
@@ -215,13 +228,14 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
                         output.append('a').append(width.bits()).append(' ');
                     if (m.base() == RIP && m.symbol() == null)
                         after = "..@after" + nextLabel++;
-                    yield memory(m, node.opcode() == AsmOpcode.LEA, after);
+                    yield memory(m, node.opcode() == AsmOpcode.LEA || node.opcode() == AsmOpcode.FSTENV, after);
                 }
                 default -> throw new IllegalArgumentException("Unsupported operand: " + operand);
             });
         }
-        output.append(lower(node.opcode()).replace('_', ' '));
+        output.append(node.opcode() == AsmOpcode.JMP_SECTION ? "jmp $$" : lower(node.opcode()).replace('_', ' '));
         if (node.encoding() == AsmInstructionNode.Encoding.SHORT) output.append(" short");
+        if (node.encoding() == AsmInstructionNode.Encoding.NEAR) output.append(" near");
         if (args.length() > 0)
             output.append(' ').append(args);
         output.append('\n');

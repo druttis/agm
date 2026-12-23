@@ -10,7 +10,13 @@ import static org.dru.agm.asm.x86.AsmRegister.*;
 /** [symbol + base + index * scale + displacement]. Null components are absent.
  * A null address size is inferred from the registers or the mode default. */
 public record AsmMemory(AsmOperandSize size, AsmAddressSize addressSize, AsmRegister base,
-                        AsmRegister index, int scale, long displacement, AsmSymbol symbol) implements AsmOperand {
+                        AsmRegister index, int scale, long displacement, AsmSymbol symbol,
+                        AsmSymbol subtract, boolean disp8) implements AsmOperand {
+    public AsmMemory(final AsmOperandSize size, final AsmAddressSize addressSize, final AsmRegister base,
+                     final AsmRegister index, final int scale, final long displacement, final AsmSymbol symbol) {
+        this(size, addressSize, base, index, scale, displacement, symbol, null, false);
+    }
+
     public AsmMemory {
         Objects.requireNonNull(size, "size");
         if (scale != 1 && scale != 2 && scale != 4 && scale != 8 || index == null && scale != 1)
@@ -50,6 +56,8 @@ public record AsmMemory(AsmOperandSize size, AsmAddressSize addressSize, AsmRegi
     }
 
     public boolean availableIn(final AsmTarget target) {
+        if ((disp8 || subtract != null) && (base == null || symbol == null
+                || addressSizeIn(target.mode()) != AsmAddressSize.BITS16)) return false;
         if (base == RIP)
             return target.mode() == AsmMode.BITS64 && index == null
                     && addressSizeIn(target.mode()) == AsmAddressSize.BITS64

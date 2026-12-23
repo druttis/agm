@@ -1,7 +1,7 @@
 package org.dru.agm.asm.x86;
 
 public enum AsmOperandSize {
-    BYTE(8), WORD(16), DWORD(32), QWORD(64), TWORD(80), OWORD(128);
+    BYTE(8), WORD(16), DWORD(32), QWORD(64), TWORD(80), OWORD(128), YWORD(256), ENV28(224);
 
     private final int bits;
 

@@ -198,6 +198,61 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                         used.add(CF);
                     defined.add(CF);
                 }
+                case INT, IRET -> {
+                    trap = load = store = true;
+                    used.addAll(EnumSet.allOf(Flag.class));
+                    defined.addAll(EnumSet.allOf(Flag.class));
+                    reads.addAll(EnumSet.allOf(AsmRegister.class));
+                    writes.addAll(reads);
+                    flow = op == INT ? Flow.CALL : Flow.RETURN;
+                }
+                case PUSHA, POPA -> {
+                    stack(mode, op == PUSHA);
+                    (op == PUSHA ? reads : writes).addAll(EnumSet.of(AX, BX, CX, DX, SI, DI, BP));
+                }
+                case IN, OUT -> trap = true;
+                case SALC -> {
+                    used.add(CF);
+                    writes.add(AL);
+                }
+                case AAM -> {
+                    reads.add(AL);
+                    writes.add(AX);
+                    defined.addAll(EnumSet.of(SF, ZF, PF));
+                    undefined.addAll(EnumSet.of(CF, OF, AF));
+                    trap = true;
+                }
+                case SAHF -> {
+                    reads.add(AH);
+                    defined.addAll(EnumSet.of(SF, ZF, AF, PF, CF));
+                }
+                case PUSHF, PUSHFD, PUSHFQ -> {
+                    stack(mode, true);
+                    used.addAll(EnumSet.allOf(Flag.class));
+                }
+                case POPF, POPFD, POPFQ -> {
+                    stack(mode, false);
+                    defined.addAll(EnumSet.allOf(Flag.class));
+                    trap = true;
+                }
+                case REP_MOVSB, REP_STOSB -> {
+                    used.add(DF);
+                    reads.addAll(EnumSet.of(address.destinationIndex(), address.counter()));
+                    writes.addAll(reads);
+                    store = true;
+                    if (op == REP_MOVSB) {
+                        reads.add(address.sourceIndex());
+                        writes.add(address.sourceIndex());
+                        load = true;
+                    } else reads.add(AL);
+                }
+                case JMP_SECTION -> flow = Flow.JUMP;
+                case FCOM -> reads.add(ST0);
+                case FSTENV, FSTCW, FLDCW, FSTSW, FNOP, PCMPEQW, PINSRQ, VINSERTI128 -> { }
+                case VMOVDQU -> {
+                    if (node.operands().getFirst() instanceof AsmRegister r && r.size() == AsmOperandSize.OWORD)
+                        writes.add(AsmRegister.valueOf("YMM" + r.index()));
+                }
                 case PUSHAD, POPAD -> {
                     stack(mode, op == PUSHAD);
                     (op == PUSHAD ? reads : writes).addAll(EnumSet.of(EAX, EBX, ECX, EDX, ESI, EDI, EBP));
@@ -207,6 +262,29 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     reads.add(address.sourceIndex());
                     writes.add(address.sourceIndex());
                     writes.add(op == LODSB ? AL : op == LODSW ? AX : EAX);
+                    load = true;
+                }
+                case CMPSB -> {
+                    used.add(DF);
+                    reads.addAll(EnumSet.of(address.sourceIndex(), address.destinationIndex()));
+                    writes.addAll(EnumSet.of(address.sourceIndex(), address.destinationIndex()));
+                    load = true;
+                    defined.addAll(ARITHMETIC);
+                }
+                case STOSB -> {
+                    used.add(DF);
+                    reads.addAll(EnumSet.of(AL, address.destinationIndex()));
+                    writes.add(address.destinationIndex());
+                    store = true;
+                }
+                case XLATB -> {
+                    reads.add(AL);
+                    reads.add(switch (address) {
+                        case BITS16 -> BX;
+                        case BITS32 -> EBX;
+                        case BITS64 -> RBX;
+                    });
+                    writes.add(AL);
                     load = true;
                 }
                 case SCASD -> {
@@ -262,7 +340,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     if (op != FST && op != FIST)
                         delta = -1;
                 }
-                case FIADD, FIMUL, FIDIV, FXCH, FABS, FCHS, FSQRT, FSIN, FCOS, FRNDINT, F2XM1,
+                case FIADD, FISUB, FIMUL, FIDIV, FXCH, FABS, FCHS, FSQRT, FSIN, FCOS, FRNDINT, F2XM1,
                      FADD, FSUB, FSUBR, FMUL, FDIV, FDIVR, FPREM, FPREM1, FSCALE -> {
                     if (form.operands().size() < 2) {
                         reads.add(ST0);
@@ -272,18 +350,18 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                         reads.add(ST1);
                 }
                 case FADDP, FSUBP, FSUBRP, FMULP, FDIVP, FDIVRP -> delta = -1;
-                case FYL2X -> {
+                case FPATAN, FYL2X -> {
                     reads.add(ST0);
                     reads.add(ST1);
                     writes.add(ST1);
                     delta = -1;
                 }
-                case FUCOMI, FUCOMIP -> {
+                case FCOMI, FCOMIP, FUCOMI, FUCOMIP -> {
                     defined.addAll(ARITHMETIC);
-                    if (op == FUCOMIP)
+                    if (op == FUCOMIP || op == FCOMIP)
                         delta = -1;
                 }
-                case FNINIT -> fpu = FpuState.X87_RESET;
+                case FINIT, FNINIT -> fpu = FpuState.X87_RESET;
                 case EMMS -> fpu = FpuState.EMPTY_TAGS;
                 case ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS, SQRTSS, ADDPS, SUBPS, MULPS, DIVPS,
                      MINPS, MAXPS, SQRTPS, ADDSD, SUBSD, MULSD, DIVSD, MINSD, MAXSD, SQRTSD,
@@ -293,7 +371,15 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     if (op == COMISS || op == UCOMISS || op == COMISD || op == UCOMISD)
                         defined.addAll(ARITHMETIC);
                 }
-                case SHUFPS, SHUFPD, PSHUFD, MOV, MOVZX, MOVSX, MOVSXD, LEA, XCHG, NOP, NOT, MOVD, MOVQ, PADDB, PADDW,
+                case CVTDQ2PS, CVTPS2DQ -> {
+                    fpu = FpuState.MXCSR;
+                    trap = true;
+                }
+                case PACKSSDW, PACKSSWB, PACKUSWB, PCMPEQB, PCMPEQD, PCMPGTW, PMADDWD, PMULHW,
+                     PUNPCKHBW, PUNPCKHDQ, PUNPCKHWD, PUNPCKLBW, PUNPCKLDQ, PUNPCKLWD, PUNPCKLQDQ, PUNPCKHQDQ,
+                     PSLLD, PSLLQ, PSLLW, PSRAD, PSRAW, PSRLD, PSRLQ, PSRLW, PSLLDQ, PSRLDQ,
+                     PMULHUW, UNPCKHPS, UNPCKLPS, PINSRW, PSHUFHW, PSHUFLW,
+                     SHUFPS, SHUFPD, PSHUFD, MOV, MOVZX, MOVSX, MOVSXD, LEA, XCHG, NOP, NOT, MOVD, MOVQ, PADDB, PADDW,
                      PADDD, PSUBB, PSUBW, PSUBD, PMULLW, PXOR, PAND, POR, MOVSS, MOVAPS, MOVUPS,
                      MOVSD, MOVAPD, MOVUPD, MOVDQA, MOVDQU, ANDPS, ORPS, XORPS, ANDPD, ORPD, XORPD -> {
                     // Explicit operands describe the remaining effects.

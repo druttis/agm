@@ -34,7 +34,11 @@ public enum AsmRegister implements AsmOperand {
     XMM0(XMM, 0, OWORD), XMM1(XMM, 1, OWORD), XMM2(XMM, 2, OWORD), XMM3(XMM, 3, OWORD),
     XMM4(XMM, 4, OWORD), XMM5(XMM, 5, OWORD), XMM6(XMM, 6, OWORD), XMM7(XMM, 7, OWORD),
     XMM8(XMM, 8, OWORD), XMM9(XMM, 9, OWORD), XMM10(XMM, 10, OWORD), XMM11(XMM, 11, OWORD),
-    XMM12(XMM, 12, OWORD), XMM13(XMM, 13, OWORD), XMM14(XMM, 14, OWORD), XMM15(XMM, 15, OWORD);
+    XMM12(XMM, 12, OWORD), XMM13(XMM, 13, OWORD), XMM14(XMM, 14, OWORD), XMM15(XMM, 15, OWORD),
+    YMM0(XMM, 0, YWORD), YMM1(XMM, 1, YWORD), YMM2(XMM, 2, YWORD), YMM3(XMM, 3, YWORD),
+    YMM4(XMM, 4, YWORD), YMM5(XMM, 5, YWORD), YMM6(XMM, 6, YWORD), YMM7(XMM, 7, YWORD),
+    YMM8(XMM, 8, YWORD), YMM9(XMM, 9, YWORD), YMM10(XMM, 10, YWORD), YMM11(XMM, 11, YWORD),
+    YMM12(XMM, 12, YWORD), YMM13(XMM, 13, YWORD), YMM14(XMM, 14, YWORD), YMM15(XMM, 15, YWORD);
 
     private final AsmRegisterFamily family;
     private final int index;
@@ -77,7 +81,7 @@ public enum AsmRegister implements AsmOperand {
             case FLAGS, INSTRUCTION_POINTER -> size.bits() == mode.defaultAddressSize().bits();
             case X87 -> target.supports(AsmFeature.X87);
             case MMX -> target.supports(AsmFeature.MMX);
-            case XMM -> target.supports(AsmFeature.SSE) && (index < 8 || mode == AsmMode.BITS64);
+            case XMM -> target.supports(size == YWORD ? AsmFeature.AVX : AsmFeature.SSE) && (index < 8 || mode == AsmMode.BITS64);
         };
     }
 

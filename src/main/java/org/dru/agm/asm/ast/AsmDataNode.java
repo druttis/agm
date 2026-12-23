@@ -24,7 +24,7 @@ public final class AsmDataNode extends AsmNode {
             throw new IllegalArgumentException("Expected whole, nonempty data elements");
         this.references.forEach((index, reference) -> {
             Objects.requireNonNull(reference);
-            if (size.bits() < 16 || size.bits() > 64 || index < 0 || index >= bytes.length / size.bytes())
+            if (size.bits() > 64 || index < 0 || index >= bytes.length / size.bytes())
                 throw new IllegalArgumentException("Invalid symbolic data element");
             for (int i = 0; i < size.bytes(); i++)
                 if (this.bytes[index * size.bytes() + i] != 0)

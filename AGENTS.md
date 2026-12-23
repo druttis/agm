@@ -462,3 +462,62 @@ Inför `AsmOptimizationGoal.COMPRESSED_SIZE` för att minimera den färdiga file
 - [x] Jämför `COMPRESSED_SIZE` med `SIZE` och originalet på flera program. Redovisa uppskattad kostnad, objektstorlek, komprimerad filstorlek, söktid, antal provkomprimeringar och verifieringsstatus.
 
 Fas 37 använder `AsmCompressedSize.search` via Java-API:t. Flytt av data och byte av objektordning kräver uttryckliga villkor. Se [INSTRUCTIONS.md](INSTRUCTIONS.md) för sökbudgetar, verifieringsgränser och mätningar med Crinkler 3.0b.
+
+### Fas 38 – NASM-kompatibilitet mot verkliga projekt
+
+Utgå från 94 filer i Tubiform (2), Fluxerator (2), x64-NASM-Practice (20) och libjpeg-turbo (70). Vid första mätningen assemblerade NASM 3.02 alla 94 filer med vanliga varningsinställningar och 74 med AGM:s varningsflaggor. AGM slutförde en förhandsgranskning. Målet är att kunna redovisa varje fil från inläsning till återgenerering och förhandsgranskning. Mät optimeringsvinster separat.
+
+#### 38.1 – Reproducerbara referenser
+
+- [x] Versionshantera ett manifest och en testkörare utanför `build/`. Lås revisionerna för Tubiform (`37a224f`), Fluxerator (`a71bc1f`), x64-NASM-Practice (`cd83c14`) och libjpeg-turbo (`a09e168`). Dokumentera filurval, mål, definitioner, inkluderingssökvägar och hur `minirocket.inc` skapas.
+- [x] Kör hela materialet som valfritt integrationstest. Håll externa källor utanför distributionen och lägg små fristående regressionstester i den ordinarie sviten.
+- [x] Jämför NASM med projektets egna flaggor och med AGM:s varningsflaggor. Skilj assembleringsfel, varningar som behandlas som fel och AGM:s egna diagnostik från varandra.
+
+#### 38.2 – Preprocessor och makron i libjpeg-turbo
+
+- [x] Hantera `.nolist` i makrodeklarationer som `%imacro GET_GOT 1.nolist`. Testa parameterantal, intervall och ogiltiga suffix.
+- [x] Implementera `%ifnidn` och närliggande tokenjämförelser. Kontrollera makroexpansion, skiftläge, tomma argument och nästlade villkor mot `nasm -E`.
+- [x] Kör om samtliga 44 i386- och 26 x86_64-filer efter varje förbättring. Följ nya hinder genom inkluderade filer och makroanrop. Särredovisa instruktionskrav utanför nuvarande mål, bland annat AVX2 och 3DNow!.
+
+#### 38.3 – Positionsuttryck och layout
+
+- [x] Skilj `$` och `$$` från hexadecimala tal. Hantera `ORG`, sektionsrelativa `EQU` och uttryck som `$-1` och `$-4`. Bevara beroenden av instruktionslängd, justering och sektionsstart.
+- [x] Kontrollera båda Tubiform-varianterna mot NASM byte för byte. Referensstorlekarna är 256 och 293 byte. Testa förskjutningsvarningar separat och blockera osäkra omskrivningar när kodbyte läses som data eller ändras under körning.
+- [x] Kontrollera Fluxerators egen `4klang.asm` och `minirocket.asm` med tillhörande data. Jämför Win32-sektioner, symbolvärden och relokeringar mot respektive original.
+
+#### 38.4 – Win64, data och instruktionsformer
+
+- [x] Bevara implicit och explicit absolut respektive RIP-relativ adressering genom parser, NASM-generator och provassemblering. Testa `DEFAULT ABS` och `DEFAULT REL` även i optimerarens temporära kod. Kontrollera relokeringar utan att stänga av varningar generellt.
+- [x] Stöd `TIMES` för upprepade data och decimala flyttalsvärden i `DQ`. Jämför bitmönster och efterföljande etikettvärden med NASM. Testa ogiltiga antal och gränsvärden.
+- [x] Komplettera instruktionstabellerna för `CMPSB`, `STOSB`, `XLATB`, `FINIT` och `FISUB`. Testa operandformer, implicita register, DF, minne och x87-effekter. Rapportera oavgjort när verifieringsmodellen saknar stöd.
+
+#### 38.5 – Godkännandekrav
+
+- [x] Redovisa varje fils resultat för preprocessing, parsning, validering, oförändrad källtext, återgenererad maskinkod och `--preview --strict --goal size`. Ange första kvarvarande hinder med fil och rad. Räkna aldrig överhoppade aktiva satser som godkända.
+- [x] Kontrollera att strikt läge bevarar original och befintlig utfil vid motexempel eller oavgjord ändring. Mät endast verifierade besparingar och särredovisa oförändrade program.
+- [x] Kör `test`, `nativeTest` och den valfria sviten med alla 94 filer. Dokumentera före- och efterresultat per projekt i [INSTRUCTIONS.md](INSTRUCTIONS.md). Dela upp kvarvarande kompatibilitetsluckor i egna delmål innan fasen avslutas.
+
+Fas 38 jämför alla 94 filer efter expansion. 15 når även ett validerat träd,
+matchande objektfil och strikt förhandsgranskning. Se [INSTRUCTIONS.md](INSTRUCTIONS.md)
+för körning och resultat. De återstående 79 filerna är inte godkända för optimering.
+
+### Fas 39 – Återstående hinder från fas 38
+
+- [x] Tubiform (2 filer). Modellera `INT`, segmentregister och övriga 16-bitarsformer. Jämför båda varianterna från AST och skydda självmodifierande kod och läsningar ur kodsektionen.
+- [x] x64-NASM-Practice (7 filer). Hantera `PUSHF`, fristående `REP`, `FSTENV`, `FSTCW`, `FCOM`, operandlös `FDIV` och hopp till `$$`. Kontrollera flaggor, stack och x87-status.
+- [x] libjpeg-turbo (45 filer). Bevara tvingad operandbredd och testa teckenutökning och gränsvärden mot NASM.
+- [x] libjpeg-turbo (12 filer). Hantera explicita `near`-hopp och kontrollera hoppavstånd efter omskrivning.
+- [x] libjpeg-turbo (2 filer). Lös konflikter mellan implicit och explicit `.text` med bevarade sektionsattribut.
+- [x] libjpeg-turbo (11 filer). Modellera `PCMPEQW`, `PUSHFD`, `PINSRQ`, `VMOVDQU` och `VINSERTI128` med tilläggskrav. Inventera fortsatta hinder för AVX2 och 3DNow! separat.
+- [x] Kör om alla 94 filer efter varje utökning. Grupperna ovan anger första hinder per fil och kan ändras efter varje körning.
+
+Fas 39 täcker de ursprungliga hindren ovan. 35 av 94 filer matchar NASM från
+ett validerat träd. 33 klarar strikt förhandsgranskning. Se [INSTRUCTIONS.md](INSTRUCTIONS.md)
+för benchmark och inventeringen av AVX2 och 3DNow!.
+
+#### Fortsatt kompatibilitet efter fas 39
+
+- [ ] Modellera positionsberoende `TIMES` i libjpeg-turbos utfyllnadsmakron. Kontrollera byte och symbolvärden för de 36 i386-filer som stannar där.
+- [ ] Utöka AVX2-stödet för de 12 filer som nu stannar på vektorinstruktioner. Kontrollera också de sex som först behöver positionsuttrycken.
+- [ ] Modellera 3DNow! som separat tillägg med MMX- och x87-effekter för de tre berörda i386-filerna.
+- [ ] Komplettera `PREFETCHNTA`, `PMOVMSKB` och `MOVNTDQ` för tio SSE2-filer samt `CPUID` och `XGETBV` för processoridentifiering.

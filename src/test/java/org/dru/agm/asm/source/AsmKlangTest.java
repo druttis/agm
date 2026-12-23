@@ -275,12 +275,20 @@ class AsmKlangTest {
         return table;
     }
 
-    private static void compare(final Path original, final Path standalone) throws IOException {
+    static void compare(final Path original, final Path standalone) throws IOException {
+        compare(original, standalone, false);
+    }
+
+    static void compare(final Path original, final Path standalone, final boolean macroLocals) throws IOException {
         final var a = object(original);
         final var b = object(standalone);
         assertEquals(a.getInt(0), b.getInt(0));
         final var left = symbols(a);
         final var right = symbols(b);
+        if (macroLocals) {
+            for (final var table : List.of(left, right))
+                table.replaceAll((index, symbol) -> symbol.replaceFirst("^[.][.]@[0-9]+[.]", "..@."));
+        }
         for (int i = 0; i < a.getShort(2); i++) {
             final int h = 20 + i * 40;
             final var section = name(a, h);

@@ -40,7 +40,8 @@ public final class AsmFlow {
         for (final var node : program.sections().getFirst().children()) {
             if (node instanceof AsmInstructionNode n)
                 instructions.add(n);
-            else if (!(node instanceof AsmLabelNode l) || labels.put(l.symbol(), instructions.size()) != null)
+            else if (!(node instanceof AsmLabelNode l) || l.position() != null
+                    || labels.put(l.symbol(), instructions.size()) != null)
                 throw new IllegalArgumentException("Expected flat code with unique labels");
         }
         final var stops = new HashMap<Integer, String>();

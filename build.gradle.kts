@@ -59,6 +59,8 @@ tasks.register<Test>("nativeTest") {
 }
 
 tasks.register<Test>("optionalTest") {
+    inputs.property("corpus", providers.environmentVariable("AGM_CORPUS").orElse(""))
+    outputs.upToDateWhen { System.getenv("AGM_CORPUS") == null }
     inputs.property("crinkler", providers.environmentVariable("AGM_CRINKLER").orElse(""))
     outputs.upToDateWhen { System.getenv("AGM_CRINKLER") == null }
     inputs.files(fileTree(".local/4klang") { include("4klang.asm", "4klang.inc") })

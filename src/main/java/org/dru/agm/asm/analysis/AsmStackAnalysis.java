@@ -1,6 +1,7 @@
 package org.dru.agm.asm.analysis;
 
 import org.dru.agm.asm.instruction.AsmEffects;
+import org.dru.agm.asm.instruction.AsmOpcode;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.x86.*;
 
@@ -54,6 +55,8 @@ public record AsmStackAnalysis(Map<Integer, State> before, Map<Integer, State> a
                 return State.UNKNOWN;
             var stack = writes.stream().anyMatch(sp::overlaps) ? Optional.<Offset>empty() : in.stack;
             var frame = writes.stream().anyMatch(bp::overlaps) ? Optional.<Offset>empty() : in.frame;
+            final int delta = implicitDelta(op);
+            if (delta != 0) stack = shift(in.stack, delta);
             if (op == PUSH || op == POP || op == RET) {
                 final var operand = args.isEmpty() ? null : args.getFirst();
                 final int bytes = switch (operand) {
@@ -101,9 +104,26 @@ public record AsmStackAnalysis(Map<Integer, State> before, Map<Integer, State> a
             return Optional.empty();
         }
 
+        private int implicitDelta(final AsmOpcode op) {
+            return switch (op) {
+                case PUSHA -> -16;
+                case POPA -> 16;
+                case PUSHF -> -sp.size().bytes();
+                case POPF -> sp.size().bytes();
+                case PUSHFD -> -4;
+                case POPFD -> 4;
+                case PUSHFQ -> -8;
+                case POPFQ -> 8;
+                default -> 0;
+            };
+        }
+
         private Optional<Slot> implicitSlot(final AsmControlFlow.Site site, final State in, final State out) {
             final var node = site.node();
             final var op = node.opcode();
+            final int delta = implicitDelta(op);
+            if (delta != 0)
+                return (delta < 0 ? out.stack : in.stack).map(o -> new Slot(o, Math.abs(delta), sp.size().bits()));
             if (op != PUSH && op != POP && op != RET && op != CALL)
                 return Optional.empty();
             final int bytes = switch (node.operands().isEmpty() ? null : node.operands().getFirst()) {

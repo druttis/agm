@@ -65,6 +65,8 @@ public final class AsmNasmParser {
     private Line current;
     private String scope;
     private boolean relative;
+    private OptionalLong origin = OptionalLong.empty();
+    private final Map<String, AsmLabelNode.Position> positions = new HashMap<>();
 
     private AsmNasmParser(final AsmTarget target, final List<FunctionRange> functions) {
         this.target = Objects.requireNonNull(target);
@@ -159,6 +161,22 @@ public final class AsmNasmParser {
         }
         if (tokens.size() >= 2 && tokens.get(1).value().equalsIgnoreCase("equ")) {
             final var key = canonical(name, scope);
+            if (tokens.size() >= 3 && Set.of("$", "$$").contains(tokens.get(2).value())) {
+                if (tokens.size() > 3 && !Set.of("+", "-").contains(tokens.get(3).value()))
+                    throw new IllegalArgumentException("Expected constant offset after position");
+                if (ranges.containsKey(key) || positions.containsKey(key) || kinds.containsKey(key)
+                        || equations.containsKey(key) || constants.containsKey(key))
+                    throw new IllegalArgumentException("Invalid positional EQU " + key);
+                final long addend = tokens.size() == 3 ? 0 :
+                        AsmNasmOperands.number(substitute(tokens.subList(3, tokens.size())));
+                positions.put(key, new AsmLabelNode.Position(tokens.get(2).value().equals("$$"), addend));
+                declarations.putIfAbsent(key, current);
+                kinds.put(key, AsmSymbolKind.LABEL);
+                sections.putIfAbsent(section.name(), section);
+                sectionOrigins.putIfAbsent(section, current);
+                rows.computeIfAbsent(section, _ -> new ArrayList<>()).add(new Row(current, key, scope, relative, List.of()));
+                return;
+            }
             if (equations.putIfAbsent(key, current) != null || constants.containsKey(key))
                 throw new IllegalArgumentException("Duplicate EQU " + key);
             return;
@@ -173,10 +191,20 @@ public final class AsmNasmParser {
             if (words.size() >= start + 2 && words.get(start).value().matches("(?i)j[a-z]+|call|loop(e|ne|z|nz)?"))
                 branchTargets.add(words.getLast().value());
         }
+        Line repeat = null;
         for (final var line : expansion.lines()) {
             current = line;
-            if (!line.tokens().isEmpty()) statement(line.tokens());
+            if (line.tokens().isEmpty()) continue;
+            if (repeat != null) {
+                if (line.tokens().size() != 1 || !line.tokens().getFirst().value().matches("(?i)movsb|stosb|stosd"))
+                    throw new IllegalArgumentException("Expected string operation after REP");
+                statement(List.of(repeat.tokens().getFirst(), line.tokens().getFirst()));
+                repeat = null;
+            } else if (line.tokens().size() == 1 && line.tokens().getFirst().value().equalsIgnoreCase("rep")) {
+                repeat = line;
+            } else statement(line.tokens());
         }
+        if (repeat != null) throw new IllegalArgumentException("Missing operation after REP");
         if (structure != null) throw new IllegalArgumentException("Missing ENDSTRUC for " + structure);
         for (final var key : equations.keySet()) {
             current = equations.get(key);
@@ -198,10 +226,11 @@ public final class AsmNasmParser {
             for (final var row : entry.getValue()) {
                 current = row.line();
                 if (row.label() != null)
-                    nodes.add(located(new AsmLabelNode(symbols.get(row.label()))));
+                    nodes.add(located(new AsmLabelNode(symbols.get(row.label()), positions.get(row.label()))));
                 if (!row.tokens().isEmpty()) {
                     final var node = new AsmNasmOperands(target, symbols, row.scope(), row.relative())
                             .statement(substitute(row.tokens()), section);
+                    if (node == null) continue; // TIMES 0
                     if (node instanceof AsmInstructionNode && !section.flags().contains(EXECUTE)
                             || node instanceof AsmReserveNode && !section.flags().contains(UNINITIALIZED)
                             || node instanceof AsmDataNode && !section.flags().contains(INITIALIZED))
@@ -214,7 +243,7 @@ public final class AsmNasmParser {
             output.add(located(new AsmSectionNode(section, children)));
         }
         if (!ranges.isEmpty()) throw new IllegalArgumentException("Unknown function entries " + ranges.keySet());
-        final var program = new AsmProgramNode(target, new AsmSymbolTable(new ArrayList<>(symbols.values()), List.of(), constants), output);
+        final var program = new AsmProgramNode(target, new AsmSymbolTable(new ArrayList<>(symbols.values()), List.of(), constants), output, origin);
         AsmValidationVisitor.validate(program);
         return new Result(program, origins);
     }
@@ -266,6 +295,10 @@ public final class AsmNasmParser {
         final var head = tokens.getFirst().value().toLowerCase(Locale.ROOT);
         final var args = tokens.subList(1, tokens.size());
         switch (head) {
+            case "org" -> {
+                if (origin.isPresent()) throw new IllegalArgumentException("Duplicate ORG");
+                origin = OptionalLong.of(AsmNasmOperands.number(substitute(args)));
+            }
             case "bits" -> {
                 if (AsmNasmOperands.number(args) != target.mode().defaultAddressSize().bits())
                     throw new IllegalArgumentException("BITS conflicts with " + target.mode());
@@ -292,7 +325,8 @@ public final class AsmNasmParser {
                 final boolean colon = !args.isEmpty() && args.getFirst().value().equals(":");
                 final boolean bareLabel = args.isEmpty() && !AsmNasmOperands.mnemonic(head)
                         && (!section.flags().contains(EXECUTE) || branchTargets.contains(tokens.getFirst().value()));
-                final boolean dataLabel = !args.isEmpty() && AsmNasmOperands.storage(args.getFirst().value());
+                final boolean dataLabel = !args.isEmpty() && (AsmNasmOperands.storage(args.getFirst().value())
+                        || args.getFirst().value().equalsIgnoreCase("times"));
                 if (colon || bareLabel || dataLabel) {
                     label = canonical(tokens.getFirst().value(), scope);
                     if (!head.startsWith(".") && !head.startsWith("$."))
@@ -312,7 +346,18 @@ public final class AsmNasmParser {
         }
     }
 
-    private void select(final List<Token> input) {
+    private void select(final List<Token> tokens) {
+        var input = tokens;
+        final int suffix = tokens.size() - 5;
+        if (suffix > 0 && tokens.get(suffix).value().equalsIgnoreCase("public")
+                && tokens.get(suffix + 1).value().equalsIgnoreCase("use" + target.mode().defaultAddressSize().bits())
+                && tokens.get(suffix + 2).value().equalsIgnoreCase("class")
+                && tokens.get(suffix + 3).value().equals("=")
+                && switch (tokens.getFirst().value()) {
+                    case ".rdata" -> tokens.getLast().value().equalsIgnoreCase("const");
+                    case ".text" -> tokens.getLast().value().equalsIgnoreCase("code");
+                    default -> false;
+                }) input = tokens.subList(0, suffix);
         final int end = input.size();
         final boolean aligned = end >= 4 && input.get(end - 3).value().equalsIgnoreCase("align")
                 && input.get(end - 2).value().equals("=");
@@ -340,6 +385,14 @@ public final class AsmNasmParser {
                 : sections.getOrDefault(name, standard).alignment();
         if (aligned && alignment == 0) throw new IllegalArgumentException("Zero section alignment");
         section = new AsmSection(name, type.flags(), alignment);
+        final var previous = sections.get(name);
+        if (previous != null && previous.alignment() == 0 && aligned && previous.flags().equals(section.flags())) {
+            sections.put(name, section);
+            sectionOrigins.put(section, sectionOrigins.remove(previous));
+            final var ordered = new LinkedHashMap<>(rows);
+            rows.clear();
+            ordered.forEach((key, value) -> rows.put(key.equals(previous) ? section : key, value));
+        }
         if (!sections.computeIfAbsent(name, _ -> section).equals(section))
             throw new IllegalArgumentException("Conflicting section " + name);
         sectionOrigins.putIfAbsent(section, current);

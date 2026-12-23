@@ -63,6 +63,7 @@ public final class AsmScheduler extends AsmInstructionPass {
     }
 
     public static AsmProgramNode schedule(final AsmProgramNode program, final AsmProcessor cpu) {
+        if (org.dru.agm.asm.analysis.AsmControlFlow.build(program).layoutSensitive()) return program;
         return new AsmScheduler(program, cpu, true).run();
     }
 

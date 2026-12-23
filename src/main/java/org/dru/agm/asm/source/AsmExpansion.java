@@ -45,7 +45,9 @@ public record AsmExpansion(List<Line> lines) {
         }
 
         public String text() {
-            return tokens.stream().map(Token::value).collect(Collectors.joining(" "));
+            final var text = tokens.stream().map(Token::value).collect(Collectors.joining(" "));
+            return !tokens.isEmpty() && tokens.getFirst().value().equalsIgnoreCase("section")
+                    ? text.replace(" = ", "=") : text;
         }
     }
 

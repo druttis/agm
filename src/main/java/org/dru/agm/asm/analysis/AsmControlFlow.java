@@ -24,6 +24,7 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
     public static AsmControlFlow build(final AsmProgramNode program) {
         AsmValidationVisitor.validate(program);
         final var builder = new Builder();
+        builder.sensitive = program.origin().isPresent();
         program.accept(builder, null);
         return builder.finish(program);
     }
@@ -54,18 +55,25 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                     padding.set(nodes.size());
                 }
                 case AsmFunctionNode fn -> pending.add(fn.symbol());
-                case AsmLabelNode label -> pending.add(label.symbol());
+                case AsmLabelNode label -> {
+                    if (label.position() == null) pending.add(label.symbol());
+                    else sensitive = true;
+                }
                 case AsmInstructionNode instruction -> {
                     for (final var symbol : pending)
                         labels.put(symbol, nodes.size());
                     pending.clear();
                     nodes.add(instruction);
                     // Reordering can put a fixed rel8 destination out of reach.
-                    sensitive |= instruction.encoding() == AsmInstructionNode.Encoding.SHORT
+                    sensitive |= instruction.opcode().requiresPreservedLayout()
+                            || instruction.encoding() == AsmInstructionNode.Encoding.NEAR
+                            || instruction.encoding() == AsmInstructionNode.Encoding.SIGNED_BYTE
+                            || instruction.encoding() == AsmInstructionNode.Encoding.SHORT
                             || instruction.opcode().countedLoop();
                     for (final var operand : instruction.operands()) {
                         if (operand instanceof AsmSymbolReference ref && ref.addend() != 0
-                                || operand instanceof AsmMemory m && (m.base() == AsmRegister.RIP && m.symbol() == null
+                                || operand instanceof AsmMemory m && (m.disp8() || m.subtract() != null
+                                || m.base() == AsmRegister.RIP && m.symbol() == null
                                 || m.symbol() != null && m.displacement() != 0))
                             sensitive = true;
                     }
@@ -99,7 +107,7 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                 Integer target = null;
                 boolean unknown = fall && !next;
                 if (flow == AsmEffects.Flow.JUMP || flow == AsmEffects.Flow.BRANCH || flow == AsmEffects.Flow.CALL) {
-                    if (node.operands().getFirst() instanceof AsmSymbolReference ref && ref.addend() == 0)
+                    if (!node.operands().isEmpty() && node.operands().getFirst() instanceof AsmSymbolReference ref && ref.addend() == 0)
                         target = labels.get(ref.symbol());
                     if (flow != AsmEffects.Flow.CALL) {
                         if (target == null)

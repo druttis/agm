@@ -43,7 +43,7 @@ final class AsmForward {
                 entries.add(site.target());
             if (flow == Flow.NEXT)
                 continue;
-            if (flow != Flow.RETURN && (!(site.node().operands().getFirst() instanceof AsmSymbolReference ref)
+            if (flow != Flow.RETURN && (site.node().operands().isEmpty() || !(site.node().operands().getFirst() instanceof AsmSymbolReference ref)
                     || ref.addend() != 0)) {
                 // A computed transfer may enter at any instruction.
                 for (int i = 0; i < graph.sites().size(); i++)

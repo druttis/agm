@@ -12,6 +12,7 @@ public enum AsmMemoryAlias {
     public static AsmMemoryAlias compare(final AsmMemory a, final AsmMemory b, final AsmTarget target) {
         if (!a.availableIn(target) || !b.availableIn(target))
             throw new IllegalArgumentException("Invalid effective address");
+        if (a.disp8() || b.disp8() || !Objects.equals(a.subtract(), b.subtract())) return MAY_ALIAS;
         final var size = a.addressSizeIn(target.mode());
         if (size != b.addressSizeIn(target.mode()) || a.base() != b.base() || a.index() != b.index()
                 || a.scale() != b.scale() || !Objects.equals(a.symbol(), b.symbol()))

@@ -2,6 +2,38 @@
 
 AGM läser, analyserar, optimerar och genererar x86-assembler för 16, 32 och 64 bitar. Java-API:t arbetar med ett gemensamt assemblerträd. Kommandoradsverktyget läser NASM-filer och kan bevara kommentarer, makron och villkor. NASM assemblerar resultatet.
 
+## Benchmarks
+
+**Från 13 till 8 byte (−38,5 %) i [det medföljande exemplet](examples/optimize.asm).** AGM tar bort en redundant registerflytt och ersätter `mov eax, 0` med `xor eax, eax`. Nästa instruktion skriver över de ändrade flaggorna. Z3 bevisade ekvivalens i AGM:s heltalsmodell (`PROVED`). [Kör exemplet själv](#förhandsgranska-och-spara).
+
+### Hur mycket mindre blir verkliga NASM-projekt?
+
+I testet med 94 externa filer klarade 33 en strikt förhandsgranskning med `--goal size` och bevarad källstruktur. **0 blev mindre, 33 förblev oförändrade och 0 blev större.** Tabellen summerar kod och initialiserade data före länkning för de filer som kunde mätas.
+
+| Projekt | Mätta filer | Före (byte) | Efter (byte) | Sparat |
+|---|---:|---:|---:|---:|
+| Fluxerator | 2 av 2 | 5 517 | 5 517 | 0 |
+| x64-NASM-Practice | 20 av 20 | 5 186 | 5 186 | 0 |
+| libjpeg-turbo | 11 av 70 | 23 904 | 23 904 | 0 |
+| Tubiform | 0 av 2 | – | – | – |
+| **Totalt** | **33 av 94** | **34 607** | **34 607** | **0** |
+
+Helprogramsverifieringen gav `INCONCLUSIVE` för alla 33. Av de övriga 61 stoppades 59 i parsern. Båda Tubiform-filerna återgenererades byteidentiskt men NASM:s förskjutningsvarningar stoppade strikt förhandsgranskning.
+
+I ett separat Win32-test med expanderad **4klang** minskade AGM kod och data från **3 921 till 3 919 byte** genom att ta bort ett hopp. Med läsbara minnesord och villkoret att anroparen får ignorera returflaggorna kunde AGM dessutom smalna av fyra `TEST` och nå **3 911 byte (−10 byte, −0,26 %)**. Bevisen gäller de lokala ändringarna. Verifieringen av hela modulen är oavgjord.
+
+### Mindre maskinkod kan ge en större packad fil
+
+Tre små Win32-program länkades med Crinkler 3.0b före och efter optimering. `SIZE` väljer efter kodstorlek. `COMPRESSED_SIZE` jämför de packade filerna och kan behålla originalet. Alla varianter gav förväntat returvärde.
+
+| Test | Kod före → SIZE | Packad originalfil | Packad med SIZE | Packad med COMPRESSED_SIZE |
+|---|---:|---:|---:|---:|
+| Två avslutningar | 26 → 17 B | 468 B | 470 B (+2) | 468 B (±0) |
+| Registerflytt | 7 → 5 B | 468 B | 465 B (−3) | 465 B (−3) |
+| Hopp och konstanter | 23 → 21 B | 477 B | 475 B (−2) | 475 B (−2) |
+
+Mätningarna gjordes på Windows x64 med JDK 25 och NASM 3.02. Se [filurval och låsta revisioner](scripts/corpus38.txt) samt [körinstruktioner och mätvillkor](INSTRUCTIONS.md) för att upprepa testerna.
+
 ## Installation på Windows x64
 
 Installera JDK 25 och NASM 3.02. Ange `JAVA_HOME` eller ha `java` i PATH. Lägg `nasm.exe` i PATH eller ange hela sökvägen i `NASM_EXE`. ZIP-filen innehåller startskript, Java-beroenden inklusive Z3, exempel och dokumentation.

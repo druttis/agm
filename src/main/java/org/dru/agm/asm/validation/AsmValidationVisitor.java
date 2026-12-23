@@ -117,6 +117,8 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
                 declared(ref.symbol());
             if (operand instanceof AsmMemory memory && memory.symbol() != null)
                 declared(memory.symbol());
+            if (operand instanceof AsmMemory memory && memory.subtract() != null)
+                declared(memory.subtract());
         }
         return null;
     }

@@ -43,6 +43,27 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
     AsmNode statement(final List<Token> tokens, final AsmSection section) {
         final var head = lower(tokens.getFirst());
         final var args = tokens.subList(1, tokens.size());
+        if (head.equals("times")) {
+            int start = 0;
+            while (start < args.size() && !storage(lower(args.get(start)))) start++;
+            if (start == 0 || start == args.size() || lower(args.get(start)).startsWith("res"))
+                throw new IllegalArgumentException("Expected TIMES count and initialized data");
+            final long count = number(args.subList(0, start));
+            if (count < 0 || count > 1_000_000) throw new IllegalArgumentException("Invalid TIMES count");
+            final var unit = (AsmDataNode) statement(args.subList(start, args.size()), section);
+            if (count == 0) return null;
+            final var bytes = unit.bytes();
+            if (count * bytes.length > 16_777_216 || count * unit.references().size() > 100_000)
+                throw new IllegalArgumentException("TIMES expansion too large");
+            final var data = new byte[(int) count * bytes.length];
+            final var refs = new HashMap<Integer, AsmSymbolReference>();
+            for (int i = 0; i < count; i++) {
+                System.arraycopy(bytes, 0, data, i * bytes.length, bytes.length);
+                final int first = i * bytes.length / unit.size().bytes();
+                unit.references().forEach((index, ref) -> refs.put(first + index, ref));
+            }
+            return new AsmDataNode(unit.size(), data, refs);
+        }
         if (storage(head)) {
             final var width = width(head);
             if (head.startsWith("res")) {
@@ -95,8 +116,11 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
                 continue;
             }
             final var literal = String.join("", part.stream().map(Token::value).toList());
-            final var value = size == DWORD && literal.matches("[+-]?[0-9]+[.][0-9]+([eE][+-]?[0-9]+)?")
-                    ? new AsmImmediate(Float.floatToRawIntBits(Float.parseFloat(literal))) : scalar(part);
+            final boolean decimal = literal.matches("[+-]?[0-9]+[.][0-9]+([eE][+-]?[0-9]+)?");
+            final var value = decimal && size == QWORD
+                    ? new AsmImmediate(Double.doubleToRawLongBits(Double.parseDouble(literal)))
+                    : decimal && size == DWORD ? new AsmImmediate(Float.floatToRawIntBits(Float.parseFloat(literal)))
+                    : scalar(part);
             if (value instanceof AsmSymbolReference ref)
                 references.put(bytes.size() / size.bytes(), ref);
             long bits = value instanceof AsmImmediate imm ? imm.value() : 0;
@@ -117,13 +141,22 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
     }
 
     private AsmInstructionNode instruction(final List<Token> tokens, final AsmAddressSize address) {
-        if (tokens.size() == 2 && lower(tokens.getFirst()).equals("rep") && lower(tokens.getLast()).equals("stosd")) {
-            final var repeat = new AsmInstructionNode(AsmOpcode.REP_STOSD, List.of(),
+        if (tokens.size() == 2 && lower(tokens.getFirst()).equals("jmp") && tokens.getLast().value().equals("$$")
+                && address == null) return new AsmInstructionNode(AsmOpcode.JMP_SECTION);
+        if (tokens.size() == 1 && lower(tokens.getFirst()).equals("fdiv") && address == null) {
+            final var divide = new AsmInstructionNode(AsmOpcode.FDIVP, ST1, ST0);
+            AsmInstructions.resolve(divide, target);
+            return divide;
+        }
+        if (tokens.size() == 2 && lower(tokens.getFirst()).equals("rep")) {
+            final var repeated = AsmOpcode.valueOf("REP_" + tokens.getLast().value().toUpperCase(Locale.ROOT));
+            final var repeat = new AsmInstructionNode(repeated, List.of(),
                     address == null ? AsmInstructionNode.Encoding.DEFAULT : AsmInstructionNode.Encoding.address(address));
             AsmInstructions.resolve(repeat, target);
             return repeat;
         }
         final var opcode = switch (lower(tokens.getFirst())) {
+            case "xlat" -> AsmOpcode.XLATB;
             case "loopz" -> AsmOpcode.LOOPE;
             case "loopnz" -> AsmOpcode.LOOPNE;
             default -> AsmOpcode.valueOf(tokens.getFirst().value().toUpperCase(Locale.ROOT));
@@ -144,13 +177,15 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
                 operands.add(memory(arg.subList(start + 1, arg.size() - 1), size == null ? BYTE : size, address));
             } else {
                 if (size != null) {
-                    if (operands.isEmpty() || !(operands.getFirst() instanceof AsmRegister dest) || dest.size() != size)
+                    if (size == BYTE && !operands.isEmpty() && operands.getFirst() instanceof AsmRegister r
+                            && r.size() != BYTE) encoding = AsmInstructionNode.Encoding.SIGNED_BYTE;
+                    else if (operands.isEmpty() || !(operands.getFirst() instanceof AsmRegister dest) || dest.size() != size)
                         throw new IllegalArgumentException("Unsupported forced operand width");
                     operands.add(new AsmImmediate(number(arg.subList(1, arg.size()))));
                     continue;
                 }
-                if (opcode.name().startsWith("J") && lower(arg.getFirst()).equals("short") && arg.size() == 2) {
-                    encoding = AsmInstructionNode.Encoding.SHORT;
+                if (opcode.name().startsWith("J") && Set.of("short", "near").contains(lower(arg.getFirst())) && arg.size() == 2) {
+                    encoding = AsmInstructionNode.Encoding.valueOf(arg.getFirst().value().toUpperCase(Locale.ROOT));
                     operands.add(new AsmSymbolReference(symbol(arg.getLast()), 0));
                     continue;
                 }
@@ -161,7 +196,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
         if (opcode == AsmOpcode.FXCH && operands.isEmpty()) operands.add(ST1);
         if (operands.size() == 1 && operands.getFirst() instanceof AsmRegister reg && reg.name().startsWith("ST")) {
             switch (opcode) {
-                case FUCOMI, FUCOMIP -> operands.addFirst(ST0);
+                case FCOMI, FCOMIP, FUCOMI, FUCOMIP -> operands.addFirst(ST0);
                 case FADD, FSUB, FSUBR, FDIV, FDIVR, FMUL -> {
                     encoding = AsmInstructionNode.Encoding.IMPLICIT_TOP;
                     operands.addFirst(ST0);
@@ -188,7 +223,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
         for (final var width : AsmOperandSize.values()) {
             if (required != null && width != required) continue;
             final var candidate = new AsmMemory(width, m.addressSize(), m.base(), m.index(), m.scale(),
-                    m.displacement(), m.symbol());
+                    m.displacement(), m.symbol(), m.subtract(), m.disp8());
             operands.set(position, candidate);
             final var node = new AsmInstructionNode(opcode, operands);
             if (AsmInstructions.forms(opcode).stream().anyMatch(form -> form.matches(node, target))) {
@@ -211,7 +246,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
         if (tokens.stream().noneMatch(t -> t.kind() == IDENTIFIER))
             return new AsmImmediate(number(tokens));
         final var linear = linear(tokens);
-        if (linear.base != null || linear.index != null || linear.symbol == null)
+        if (linear.base != null || linear.index != null || linear.symbol == null || linear.subtract != null)
             throw new IllegalArgumentException("Expected symbol and constant");
         return new AsmSymbolReference(linear.symbol, linear.offset);
     }
@@ -220,16 +255,19 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
         final var prefix = lower(tokens.getFirst());
         final boolean rel = prefix.equals("rel");
         final boolean abs = prefix.equals("abs");
-        final var terms = linear(tokens.subList(rel || abs ? 1 : 0, tokens.size()));
+        final boolean disp8 = prefix.equals("byte");
+        final var terms = linear(tokens.subList(rel || abs || disp8 ? 1 : 0, tokens.size()));
+        if ((disp8 || terms.subtract != null) && (target.mode() != AsmMode.BITS16 || terms.base == null
+                || terms.symbol == null)) throw new IllegalArgumentException("Expected 16-bit symbolic displacement");
         final boolean rip = terms.symbol != null && terms.base == null && terms.index == null
                 && target.mode() == AsmMode.BITS64 && (rel || relative && !abs);
         if (rel && !rip || terms.base == RIP || terms.index == RIP)
             throw new IllegalArgumentException("Expected REL symbol in 64-bit mode");
-        return new AsmMemory(size, address, rip ? RIP : terms.base, terms.index, terms.scale, terms.offset, terms.symbol);
+        return new AsmMemory(size, address, rip ? RIP : terms.base, terms.index, terms.scale, terms.offset, terms.symbol, terms.subtract, disp8);
     }
 
     private static final class Terms {
-        private AsmSymbol symbol;
+        private AsmSymbol symbol, subtract;
         private AsmRegister base, index;
         private int scale = 1;
         private long offset;
@@ -280,7 +318,25 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
                 terms.offset += minus ? -value : value;
                 continue;
             }
+            if (minus && part.size() == 1 && terms.subtract == null && lookup(AsmRegister.class, part.getFirst()) == null) {
+                terms.subtract = symbol(part.getFirst());
+                continue;
+            }
             if (minus) throw new IllegalArgumentException("Negative register or symbol");
+            if (part.getFirst().value().equals("(")) {
+                final int close = AsmMacroArguments.closing(part, 0);
+                if (close == part.size() - 1 || close == part.size() - 3 && part.get(close + 1).value().equals("*")) {
+                    final var nested = linear(part.subList(1, close));
+                    final int factor = close == part.size() - 1 ? 1 : Math.toIntExact(number(part.subList(close + 2, part.size())));
+                    if (nested.subtract != null || nested.symbol != null && (terms.symbol != null || factor != 1))
+                        throw new IllegalArgumentException("Unsupported symbol arithmetic");
+                    if (nested.symbol != null) terms.symbol = nested.symbol;
+                    if (nested.base != null) terms.add(nested.base, factor);
+                    if (nested.index != null) terms.add(nested.index, Math.multiplyExact(factor, nested.scale));
+                    terms.offset += nested.offset * factor;
+                    continue;
+                }
+            }
             final var first = lookup(AsmRegister.class, part.getFirst());
             final var last = lookup(AsmRegister.class, part.getLast());
             if (part.size() == 1 && first != null)

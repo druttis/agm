@@ -45,12 +45,15 @@ public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, Asm
             case CALL -> Use.CALL;
             default -> Use.ADDRESS;
         };
+        if (use != Use.ADDRESS && node.operands().isEmpty()) indirect = true;
         for (final var operand : node.operands()) {
             if (operand instanceof AsmSymbolReference ref)
                 references.add(new Reference(index, ref.symbol(), ref.addend(), use));
             else {
                 if (use != Use.ADDRESS)
                     indirect = true;
+                if (operand instanceof AsmMemory m && m.subtract() != null)
+                    references.add(new Reference(index, m.subtract(), 0, Use.ADDRESS));
                 if (operand instanceof AsmMemory m && m.symbol() != null)
                     references.add(new Reference(index, m.symbol(), m.displacement(),
                             node.opcode() == AsmOpcode.LEA ? Use.ADDRESS : Use.MEMORY));

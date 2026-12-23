@@ -22,7 +22,7 @@ public record AsmDispatchTables(Map<Integer, Targets> sites) {
             final var site = graph.sites().get(i);
             final var flow = site.effects().flow();
             if (flow != Flow.CALL && flow != Flow.JUMP) continue;
-            if (!(site.node().operands().getFirst() instanceof AsmMemory m) || m.symbol() == null
+            if (site.node().operands().isEmpty() || !(site.node().operands().getFirst() instanceof AsmMemory m) || m.symbol() == null
                     || m.base() != null || m.index() == null || m.displacement() != 0
                     || m.scale() != m.size().bytes() || m.index().size().bits() != 32) continue;
             final var state = values.before().get(i);

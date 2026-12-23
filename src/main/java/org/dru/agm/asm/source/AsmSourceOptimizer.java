@@ -124,7 +124,8 @@ public final class AsmSourceOptimizer {
                 if (observesCode(site, codeSymbols))
                     skip(parsed.origins().get(node), "Code address taken or read as data");
                 else if (indirect && (flow == AsmEffects.Flow.CALL || flow == AsmEffects.Flow.JUMP
-                        || flow == AsmEffects.Flow.BRANCH) && !(node.operands().getFirst() instanceof AsmSymbolReference))
+                        || flow == AsmEffects.Flow.BRANCH) && (node.operands().isEmpty()
+                        || !(node.operands().getFirst() instanceof AsmSymbolReference)))
                     skip(parsed.origins().get(node), "Indirect control transfer");
                 else skip(parsed.origins().get(node), graph.layoutSensitive() || observesCode
                         ? "Layout-sensitive module" : "Unknown indirect entry");

@@ -132,6 +132,8 @@ final class AsmPreprocessorExpression {
             throw new UnsupportedOperationException("Expected integer constant, got " + token);
         var digits = token.toLowerCase(Locale.ROOT).replace("_", "");
         int base = 10;
+        if (digits.equals("$") || digits.equals("$$"))
+            throw new IllegalArgumentException("Position requires a section-relative expression");
         if (digits.startsWith("$")) {
             base = 16;
             digits = digits.substring(1);

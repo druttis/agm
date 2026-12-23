@@ -43,6 +43,7 @@ public final class AsmInstructions {
 
     private static Map<AsmOpcode, List<AsmForm>> build() {
         final var table = new EnumMap<AsmOpcode, List<AsmForm>>(AsmOpcode.class);
+        extended(table);
         integers(table);
         control(table);
         floating(table);
@@ -117,6 +118,8 @@ public final class AsmInstructions {
             }
             if (size != BYTE) {
                 g.add(MOV, w, spec(SYMBOL, READ));
+                g.add(MOV, mem(size, WRITE), spec(SYMBOL, READ));
+                g.add(IMUL, reg(size, READ_WRITE), literal);
                 g.add(LEA, w, spec(AsmOperandSpec.Kind.ADDRESS, AsmAccess.ADDRESS));
                 for (final var small : List.of(BYTE, WORD, DWORD)) {
                     if (small.bits() >= size.bits())
@@ -154,7 +157,7 @@ public final class AsmInstructions {
         final var legacy32 = new Group(table, Set.of(BITS32), null);
         legacy32.add(PUSHAD);
         legacy32.add(POPAD);
-        for (final var op : List.of(LODSB, LODSW, LODSD, SCASD, REP_STOSD))
+        for (final var op : List.of(LODSB, LODSW, LODSD, CMPSB, STOSB, XLATB, SCASD, REP_STOSD))
             g.add(op);
         for (final var op : List.of(LOOP, LOOPE, LOOPNE))
             g.add(op, spec(SYMBOL, READ));
@@ -184,6 +187,7 @@ public final class AsmInstructions {
     private static void floating(final Map<AsmOpcode, List<AsmForm>> table) {
         final var g = new Group(table, ALL, X87);
         g.add(FNINIT);
+        g.add(FINIT);
         for (final var op : List.of(FLD1, FLDZ, FLDPI, FLDL2E, FLDLN2, FABS, FCHS, FSQRT, FSIN, FCOS,
                 FRNDINT, F2XM1, FYL2X, FSCALE, FPREM, FPREM1))
             g.add(op);
@@ -191,7 +195,7 @@ public final class AsmInstructions {
         final var top = spec(TOP, READ);
         for (final var size : List.of(WORD, DWORD)) {
             g.add(FIST, mem(size, WRITE));
-            for (final var op : List.of(FIADD, FIMUL, FIDIV))
+            for (final var op : List.of(FIADD, FISUB, FIMUL, FIDIV))
                 g.add(op, mem(size, READ));
         }
         for (final var op : List.of(FCMOVB, FCMOVNB))
@@ -218,8 +222,53 @@ public final class AsmInstructions {
         }
         for (final var op : List.of(FADDP, FSUBP, FSUBRP, FMULP, FDIVP, FDIVRP))
             g.add(op, spec(ST, READ_WRITE), top);
-        for (final var op : List.of(FUCOMI, FUCOMIP))
+        for (final var op : List.of(FCOMI, FCOMIP, FUCOMI, FUCOMIP))
             g.add(op, top, st);
+    }
+
+    private static void extended(final Map<AsmOpcode, List<AsmForm>> table) {
+        final var base = new Group(table, ALL, null);
+        final var legacy = new Group(table, LEGACY, null);
+        final var real = new Group(table, Set.of(BITS16), null);
+        real.add(PUSHA);
+        real.add(POPA);
+        real.add(IRET);
+        real.add(PUSH, spec(SEG, READ));
+        real.add(POP, spec(SEG_DEST, WRITE));
+        legacy.add(SALC);
+        legacy.add(AAM, imm(BYTE));
+        base.add(INT, imm(BYTE));
+        for (final var port : List.of(imm(BYTE), spec(PORT, READ))) {
+            base.add(IN, spec(ACC8, WRITE), port);
+            base.add(OUT, port, spec(ACC8, READ));
+        }
+        for (final var op : List.of(SAHF, PUSHF, POPF, REP_MOVSB, REP_STOSB, JMP_SECTION)) base.add(op);
+        legacy.add(PUSHFD);
+        legacy.add(POPFD);
+        new Group(table, LONG, null).add(PUSHFQ);
+        new Group(table, LONG, null).add(POPFQ);
+        final var fp = new Group(table, ALL, X87);
+        fp.add(FNOP);
+        fp.add(FPATAN);
+        fp.add(FSTCW, mem(WORD, WRITE));
+        fp.add(FLDCW, mem(WORD, READ));
+        fp.add(FSTSW, spec(ACC16, WRITE));
+        fp.add(FCOM, spec(ST, READ));
+        fp.add(FCOM, mem(DWORD, READ));
+        fp.add(FCOM, mem(QWORD, READ));
+        new Group(table, Set.of(BITS32, BITS64), X87).add(FSTENV, mem(ENV28, WRITE));
+        final var insert = new Group(table, LONG, SSE41);
+        for (final var src : List.of(reg(QWORD, READ), mem(QWORD, READ)))
+            insert.add(PINSRQ, spec(VECTOR, READ_WRITE), src, imm(BYTE));
+        final var avx = new Group(table, Set.of(BITS32, BITS64), AVX);
+        for (final var kind : List.of(VECTOR, WIDE)) {
+            final var size = kind == VECTOR ? OWORD : YWORD;
+            avx.add(VMOVDQU, spec(kind, WRITE), spec(kind, READ));
+            avx.add(VMOVDQU, spec(kind, WRITE), mem(size, READ));
+            avx.add(VMOVDQU, mem(size, WRITE), spec(kind, READ));
+        }
+        for (final var src : List.of(spec(VECTOR, READ), mem(OWORD, READ)))
+            new Group(table, avx.modes(), AVX2).add(VINSERTI128, spec(WIDE, WRITE), spec(WIDE, READ), src, imm(BYTE));
     }
 
     private static void packed(final Map<AsmOpcode, List<AsmForm>> table) {
@@ -227,7 +276,30 @@ public final class AsmInstructions {
         for (final var kind : List.of(MM, VECTOR)) {
             final var g = new Group(table, ALL, kind == MM ? MMX : SSE2);
             final var size = kind == MM ? QWORD : OWORD;
-            for (final var op : List.of(PADDB, PADDW, PADDD, PSUBB, PSUBW, PSUBD, PMULLW, PXOR, PAND, POR)) {
+            for (final var op : List.of(PSLLD, PSLLQ, PSLLW, PSRAD, PSRAW, PSRLD, PSRLQ, PSRLW)) {
+                g.add(op, spec(kind, READ_WRITE), imm(BYTE));
+                g.add(op, spec(kind, READ_WRITE), spec(kind, READ));
+                g.add(op, spec(kind, READ_WRITE), mem(size, READ));
+            }
+            for (final var op : List.of(PUNPCKLBW, PUNPCKLDQ, PUNPCKLWD)) {
+                g.add(op, spec(kind, READ_WRITE), spec(kind, READ));
+                g.add(op, spec(kind, READ_WRITE), mem(kind == MM ? DWORD : OWORD, READ));
+            }
+            if (kind == VECTOR) {
+                for (final var op : List.of(PSLLDQ, PSRLDQ)) g.add(op, spec(VECTOR, READ_WRITE), imm(BYTE));
+                for (final var src : List.of(spec(VECTOR, READ), mem(OWORD, READ))) {
+                    for (final var op : List.of(PUNPCKLQDQ, PUNPCKHQDQ, PMULHUW))
+                        g.add(op, spec(VECTOR, READ_WRITE), src);
+                    for (final var op : List.of(UNPCKHPS, UNPCKLPS))
+                        new Group(table, ALL, SSE).add(op, spec(VECTOR, READ_WRITE), src);
+                    for (final var op : List.of(PSHUFHW, PSHUFLW)) g.add(op, spec(VECTOR, WRITE), src, imm(BYTE));
+                    for (final var op : List.of(CVTDQ2PS, CVTPS2DQ)) g.add(op, spec(VECTOR, WRITE), src);
+                }
+                for (final var src : List.of(reg(DWORD, READ), mem(WORD, READ)))
+                    g.add(PINSRW, spec(VECTOR, READ_WRITE), src, imm(BYTE));
+            }
+            for (final var op : List.of(PACKSSDW, PACKSSWB, PACKUSWB, PCMPEQB, PCMPEQD, PCMPGTW,
+                    PMADDWD, PMULHW, PUNPCKHBW, PUNPCKHDQ, PUNPCKHWD, PCMPEQW, PADDB, PADDW, PADDD, PSUBB, PSUBW, PSUBD, PMULLW, PXOR, PAND, POR)) {
                 g.add(op, spec(kind, READ_WRITE), spec(kind, READ));
                 g.add(op, spec(kind, READ_WRITE), mem(size, READ));
             }

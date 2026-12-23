@@ -196,7 +196,7 @@ class AsmPreprocessorTest {
 
     @Test
     void unsupportedConstructsDoNotSilentlyDisappear() {
-        for (final var text : List.of("%rotate 1", "%ifidn a,b\ndb 1\n%endif", "%macro m 1+\n%endmacro",
+        for (final var text : List.of("%rotate 1", "%ifctx a,b\ndb 1\n%endif", "%macro m 1+\n%endmacro",
                 "%include `a\\b.inc`", "%assign n symbol + 1", "%unclosed", "db __?BITS?__", "db %[a]")) {
             final var failure = assertThrows(AsmPreprocessorException.class, () -> expand(text));
             assertEquals(UNSUPPORTED, failure.kind(), failure::getMessage);

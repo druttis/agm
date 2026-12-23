@@ -132,6 +132,14 @@ public record AsmInstructionSize(long bytes, List<Integer> lengths) {
         return coff(path, null);
     }
 
+    /** Initialized sections in object order, without headers, symbols or relocations. */
+    public static byte[] initializedBytes(final Path path, final AsmNasmFormat format) throws IOException {
+        if (format == AsmNasmFormat.BIN) return Files.readAllBytes(path);
+        final var bytes = new ByteArrayOutputStream();
+        coff(path, bytes);
+        return bytes.toByteArray();
+    }
+
     private static Payload coff(final Path path, final ByteArrayOutputStream bytes) throws IOException {
         final var object = ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
         long code = 0;

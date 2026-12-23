@@ -85,6 +85,8 @@ public record AsmOptimizationSearch(AsmProgramNode program, Cost original, Cost 
             throw new IllegalArgumentException("Expected a positive round limit");
         final var cache = new HashMap<String, Cost>();
         final var original = cost(program, cpu, format, cache);
+        if (org.dru.agm.asm.analysis.AsmControlFlow.build(program).layoutSensitive())
+            return new AsmOptimizationSearch(program, original, original, cache.size(), 0);
         var best = original;
         var current = program;
         int rounds = 0;

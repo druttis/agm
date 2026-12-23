@@ -831,6 +831,115 @@ Samtliga valda omskrivningar var EQUIVALENT i modulmodellen. Båda körbara file
 
 Layoutfallet använder två externa symbolreferenser från startobjektet till 4-bytejusterade heltal i AGM-modulen. Startobjektet beräknar 17 + 9 − 2. Alla sex kombinationer av tre datalayouter och två objektordningar gav MATCH 24, både med standardinställningarna och med Crinklers egen omordning via `/ORDERTRIES:4`. Objektets 9 byte fick samma uppskattning på 55,19 bit i alla fall. Slutfilen blev 474 byte med originalordning eller delad datasektion och 475 byte med sorterade data i samma sektion. Ingen ändring vann. Ett negativt test blockerar omordning när själva programmet läser en kodadress.
 
+## Fas 38 – externa NASM-projekt
+
+Kör från projektroten med Git, Python 3, NASM och Java 25. Första körningen hämtar
+fyra låsta revisioner från GitHub. Förberedelsen kontrollerar HEAD och arbetskatalog
+och skapar `minirocket.inc` i testroten från Fluxerators `data/syncs.rocket`.
+Python läser spårens nycklar, räknar radavstånd, avrundar värden till signerade
+16-bitstal med åtta decimalbitar och skriver tabeller för spår, rader, värden och
+interpolering. Inga externa byggskript eller assemblerade program körs.
+
+```powershell
+$env:AGM_CORPUS = Join-Path $PWD '.local/corpus38'
+python -I ./scripts/prepare-corpus.py
+./gradlew.bat optionalTest --tests '*AsmCorpusTest'
+python -I ./scripts/benchmark-summary.py
+```
+
+### Storleksbenchmark
+
+`build/benchmark38.md` summerar resultaten från `build/corpus38.tsv`.
+För BIN mäts hela filen. För COFF läggs kod och initialiserade data efter
+varandra i sektionsordning, utan rubriker, BSS, symboler och relokeringstabeller.
+Varje modul packas separat med rå DEFLATE på nivå 9. Testet packar upp varje
+ström och jämför alla byte. Minskningen beräknas på summan av byte, inklusive
+filer som växer. Kolumnen `modelBits` är AGM:s uppskattning av kompressionskostnad.
+
+DEFLATE mäter komprimerbarhet före länkning. En körbar fil behöver även
+länkning och uppackningskod. Se fas 37 för mätning av färdiga Crinkler-filer.
+AGM-kolumnerna jämför okomprimerade byte före och efter strikt SIZE på den
+delmängd som klarade förhandsgranskningen.
+
+[Manifestet](scripts/corpus38.txt) anger varje sökväg, bitbredd och revision.
+16 bitar ger BIN, 32 ger Win32 och 64 ger Win64. AGM aktiverar x87, MMX,
+SSE, SSE2 och CMOV. Sökvägen innehåller källfilens katalog. Fluxerator söker
+även i testroten. libjpeg-turbo söker först i `simd/nasm` och använder
+`WIN32=1` eller både `WIN64=1` och `__x86_64__=1`.
+
+Resultat med NASM 3.02. Kolumnen Werror använder ursprungliga
+`-Werror -Wno-error=label-orphan`. Provassembleringen i AGM tillåter nu
+även varningen `implicit-abs-deprecated`. Generatorn skriver explicit
+`abs` för absoluta Win64-adresser utan bas eller index.
+
+| Projekt | NASM | Werror | Match efter expansion | Match från AST | Strikt preview före → efter |
+|---|---:|---:|---:|---:|---:|
+| Tubiform | 2 | 0 | 2 | 0 | 0 → 0 |
+| Fluxerator | 2 | 2 | 2 | 2 | 0 → 2 |
+| x64-NASM-Practice | 20 | 2 | 20 | 13 | 1 → 13 |
+| libjpeg-turbo | 70 | 70 | 70 | 0 | 0 → 0 |
+| Totalt | 94 | 74 | 94 | 15 | 1 → 15 |
+
+`build/corpus38.tsv` redovisar varje steg. Ett streck betyder att resultat saknas.
+Testet kontrollerar källans byte, assemblerar AGM:s expanderade text och jämför
+sedan separat med utskriften från ett validerat träd där parsningen lyckas.
+BIN jämförs bytevis. COFF jämförs enligt 4klang-testet med ytterligare
+normalisering av löpnumret i makrolokala namn som `..@13.loop`. Sektion,
+symbolvärde, suffix och relokering ingår fortfarande. Förhandsgranskningen
+anropar samma API som `--preview --strict --goal size` med bevarad källstruktur.
+
+Tubiform ger 256 byte och spkrtubi 293 byte efter expansion. Båda har
+förskjutningsvarningar och stannar vid `INT` i parsern. Fluxerators 4klang
+och Minirocket har 4 531 respektive 986 byte kod och initialiserade data.
+Alla 15 förhandsgranskningar är oförändrade med oavgjord helprogramsverifiering.
+Verifierad besparing är 0 byte. Av libjpeg-turbos 44 i386- och 26 x86_64-filer
+är 18 AVX2-varianter och tre 3DNow!-varianter. De tilläggen saknar stöd
+även när ett tidigare syntaxfel rapporteras först.
+
+## Fas 39 – instruktionsformer och layout
+
+Kör samma test och benchmark som i fas 38. Testet aktiverar nu även
+`SSE41`, `AVX` och `AVX2`. Välj dem vid behov med `--features sse41,avx2`.
+AVX2 aktiverar AVX. Både AVX och SSE41 aktiverar SSE2. Stödet omfattar
+enskilda former. YMM och motsvarande XMM överlappar. `PINSRQ` kräver
+SSE41 och 64-bitarsläge, `VMOVDQU` kräver AVX och `VINSERTI128` kräver AVX2.
+
+| Projekt | Filer | Match från AST före → efter | Strikt preview före → efter | Byte före → efter SIZE |
+|---|---:|---:|---:|---:|
+| Tubiform | 2 | 0 → 2 | 0 → 0 | – |
+| Fluxerator | 2 | 2 → 2 | 2 → 2 | 5 517 → 5 517 |
+| x64-NASM-Practice | 20 | 13 → 20 | 13 → 20 | 5 186 → 5 186 |
+| libjpeg-turbo | 70 | 0 → 11 | 0 → 11 | 23 904 → 23 904 |
+| Totalt | 94 | 15 → 35 | 15 → 33 | 34 607 → 34 607 |
+
+Alla 94 expansioner matchar fortsatt. Båda Tubiform-filerna ger exakt samma
+byte även från AST. Strikt provassemblering stoppar originalen vid NASM:s
+`number-overflow` för tvingad 8-bitarsförskjutning. Inget av dessa program körs.
+Binär jämförelse verifierar återgenereringen. Exekvering av avbrott, port-I/O och
+självmodifierande kod ligger utanför verifieringsmodellen.
+
+Parsern bevarar `near` och teckenutökade byteoperander i intervallet −128 till 127
+för heltalsaritmetik på bredare register. `REP` på egen rad binds till följande
+`MOVSB`, `STOSB` eller `STOSD`. `JMP $$` har en layoutberoende destination.
+Operandlös `FDIV` skrivs som `FDIVP ST1, ST0`. Optimeraren avstår från
+omskrivning när modulen innehåller de nya formerna med ofullständig
+exekveringsmodell. Alla 33 förhandsgranskningar behöll originalet.
+
+### Återstående första hinder i libjpeg-turbo
+
+| Grupp | Antal | Första hinder |
+|---|---:|---|
+| i386 | 36 | Positionsberoende `TIMES` i utfyllnad från `jsimdext.inc`, rad 361 |
+| AVX2, båda lägena | 12 | `VMOVD` (3), `VPXOR` (3), `VPOR` (2), `VPERM2I128` (2), `VPCMPEQW` (1), `VPMOVZXBW` (1) |
+| SSE2, båda lägena | 10 | `PREFETCHNTA` (4), `PMOVMSKB` (4), `MOVNTDQ` (2) |
+| Processoridentifiering | 1 | `CPUID`, följt av `XGETBV` |
+
+De 36 i386-filerna omfattar sex AVX2-filer och alla tre 3DNow!-filer.
+Efter utfyllnaden behöver 3DNow! bland annat `FEMMS`, `PI2FD`, `PFADD`,
+`PFMUL`, `PFSUB`, `PFSUBR` och `PREFETCH`. I de 18 AVX2-filerna finns
+även bland annat `VEXTRACTI128`, `VPMADDWD`, `VPERMQ` och `VZEROUPPER`.
+Den fullständiga filfördelningen med första källrad finns i `build/corpus38.tsv`.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

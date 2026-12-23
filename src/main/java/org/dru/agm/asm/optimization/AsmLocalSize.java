@@ -51,7 +51,14 @@ public final class AsmLocalSize {
                 for (final var node : section.children())
                     if (node instanceof AsmLabelNode label) code.add(label.symbol());
         final var refs = AsmSymbolAnalysisVisitor.analyze(program);
-        if (search.positions.size() != search.graph.sites().size()
+        if (search.graph.sites().stream().anyMatch(site -> site.node().opcode().requiresPreservedLayout()
+                || site.node().encoding() == AsmInstructionNode.Encoding.NEAR
+                || site.node().encoding() == AsmInstructionNode.Encoding.SIGNED_BYTE
+                || site.node().operands().stream().anyMatch(o -> o instanceof AsmMemory m
+                        && (m.disp8() || m.subtract() != null)))
+                || program.origin().isPresent() || program.sections().stream().flatMap(s -> s.children().stream())
+                .anyMatch(n -> n instanceof AsmLabelNode l && l.position() != null)
+                || search.positions.size() != search.graph.sites().size()
                 || program.sections().stream().filter(s -> s.section().flags().contains(AsmSectionFlag.EXECUTE))
                 .flatMap(s -> s.children().stream()).anyMatch(n -> !(n instanceof AsmLabelNode
                         || n instanceof AsmInstructionNode || n instanceof AsmAlignNode a

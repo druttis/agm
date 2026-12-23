@@ -275,7 +275,19 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
         define(node.name(), node.ignoreCase(), new Definition(formals, parameters(body), node.span()));
     }
 
-    private void define(final String name, final boolean ignoreCase, final Definition def) {
+    private String localName(final String raw) {
+        return call != null && raw.startsWith("%%") ? "..@" + call.id + "." + raw.substring(2) : raw;
+    }
+
+    private String comparable(final Token token) {
+        final var value = token.value();
+        if (token.kind() == STRING && value.startsWith("`") && value.contains("\\"))
+            throw error(Kind.UNSUPPORTED, "Escaped strings in token comparisons");
+        return token.kind() == STRING ? value.substring(1, value.length() - 1) : value;
+    }
+
+    private void define(final String raw, final boolean ignoreCase, final Definition def) {
+        final var name = localName(raw);
         definitions.remove(name);
         insensitive.remove(name);
         (ignoreCase ? insensitive : definitions).put(name, def);
@@ -283,8 +295,8 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
 
     @Override
     public void visitUndefNode(final AsmUndefNode node, final Void context) {
-        definitions.remove(node.name());
-        insensitive.remove(node.name());
+        definitions.remove(localName(node.name()));
+        insensitive.remove(localName(node.name()));
     }
 
     @Override
@@ -301,6 +313,22 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
             final boolean active = switch (key) {
                 case "%else" -> true;
                 case "%if", "%elif" -> evaluate(args) != 0;
+                case "%ifidn", "%ifnidn", "%ifidni", "%ifnidni",
+                     "%elifidn", "%elifnidn", "%elifidni", "%elifnidni" -> {
+                    final var tokens = expanded(args);
+                    int comma = 0;
+                    while (comma < tokens.size() && !tokens.get(comma).value().equals(",")) comma++;
+                    if (comma == tokens.size()) throw error(Kind.SYNTAX, "Expected comma after " + key);
+                    boolean equal = comma > 0 && tokens.size() == 2 * comma + 1;
+                    for (int i = 0; equal && i < comma; i++) {
+                        final var left = tokens.get(i);
+                        final var right = tokens.get(comma + 1 + i);
+                        equal = left.kind() == right.kind() && (key.endsWith("i")
+                                ? comparable(left).equalsIgnoreCase(comparable(right))
+                                : comparable(left).equals(comparable(right)));
+                    }
+                    yield key.contains("nidn") != equal;
+                }
                 case "%ifdef", "%ifndef", "%elifdef", "%elifndef" -> {
                     final var name = parameters(words(args));
                     if (name.size() != 1 || name.getFirst().kind() != IDENTIFIER)
@@ -351,19 +379,26 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
         throw error(Kind.INCLUDE, "Include file not found: " + name);
     }
 
+    private int count(final Token token) {
+        final var value = token.value().replaceFirst("(?i)[.]nolist$", "");
+        if (!value.matches("[0-9]{1,9}")) throw error(Kind.SYNTAX, "Invalid macro count " + token.value());
+        return Integer.parseInt(value);
+    }
+
     @Override
     public void visitMacroNode(final AsmMacroNode node, final Void context) {
         final var signature = words(node.parameters());
         if (signature.isEmpty())
             throw error(Kind.SYNTAX, "Missing parameter count for " + node.name());
-        final int min = Integer.parseInt(signature.getFirst().value());
+        final int min = count(signature.getFirst());
         int max = min;
         int offset = 1;
         if (signature.size() >= 3 && signature.get(1).value().equals("-")) {
             final var upper = signature.get(2).value();
-            max = upper.equals("*") ? Integer.MAX_VALUE : Integer.parseInt(upper);
+            max = upper.equals("*") ? Integer.MAX_VALUE : count(signature.get(2));
             offset = 3;
         }
+        if (offset < signature.size() && signature.get(offset).value().equalsIgnoreCase(".nolist")) offset++;
         if (max < min || min < 0)
             throw error(Kind.SYNTAX, "Invalid parameter range for " + node.name());
         if (offset < signature.size() && signature.get(offset).value().equals("+"))

@@ -189,7 +189,7 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
         try {
             Files.write(asm, file.bytes());
             final var args = new ArrayList<>(List.of(System.getenv().getOrDefault("NASM_EXE", "nasm"),
-                    "-Werror", "-Wno-error=label-orphan", "-f", format.format(),
+                    "-Werror", "-Wno-error=label-orphan", "-Wno-error=implicit-abs-deprecated", "-f", format.format(),
                     "--bits", Integer.toString(target.mode().defaultAddressSize().bits())));
             config.definitions().forEach((key, value) -> args.add("-D" + key + "=" + value));
             for (final var path : config.includePaths()) args.add("-I" + path.toAbsolutePath() + File.separator);

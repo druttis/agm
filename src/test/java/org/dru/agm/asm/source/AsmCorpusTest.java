@@ -1,0 +1,163 @@
+package org.dru.agm.asm.source;
+
+import org.dru.agm.asm.codegen.nasm.*;
+import org.dru.agm.asm.optimization.*;
+import org.dru.agm.asm.validation.AsmValidationVisitor;
+import org.dru.agm.asm.x86.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Read and assemble only. Never link or execute corpus inputs. */
+@Tag("optional")
+@EnabledIfEnvironmentVariable(named = "AGM_CORPUS", matches = ".+")
+class AsmCorpusTest {
+    private static String assemble(final Path input, final Path dir, final AsmNasmFormat format,
+                                   final AsmPreprocessorVisitor.Options options, final boolean strict) throws Exception {
+        Files.createDirectories(dir);
+        final var command = new ArrayList<>(List.of(System.getenv().getOrDefault("NASM_EXE", "nasm"),
+                "-f", format.format(), "-o", "module.obj"));
+        if (strict) command.addAll(List.of("-Werror", "-Wno-error=label-orphan"));
+        options.definitions().forEach((key, value) -> command.add("-D" + key + "=" + value));
+        for (final var path : options.includePaths()) command.add("-I" + path + File.separator);
+        command.add(input.toAbsolutePath().toString());
+        final var log = dir.resolve("nasm.log");
+        final var builder = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile());
+        builder.environment().remove("NASMENV");
+        final var process = builder.start();
+        try {
+            if (!process.waitFor(30, TimeUnit.SECONDS)) throw new IOException("NASM timeout");
+            final var message = Files.readString(log);
+            if (process.exitValue() != 0 && !strict) throw new IOException(message);
+            return process.exitValue() == 0 ? "OK" : message.lines().filter(l -> l.contains("error:"))
+                    .findFirst().orElse("NASM failed");
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
+
+    private static String compare(final Path original, final Path dir, final AsmNasmFormat format,
+                                  final String text) throws Exception {
+        Files.createDirectories(dir);
+        final var input = dir.resolve("generated.asm");
+        Files.writeString(input, text);
+        try {
+            assemble(input, dir, format, new AsmPreprocessorVisitor.Options(Map.of(), List.of()), false);
+            if (format == AsmNasmFormat.BIN)
+                assertEquals(-1, Files.mismatch(original.resolve("module.obj"), dir.resolve("module.obj")));
+            else AsmKlangTest.compare(original, dir, true);
+            return "OK";
+        } catch (final AssertionError | IOException e) {
+            return "DIFF " + e.getMessage().lines().findFirst().orElse("unknown");
+        }
+    }
+
+    private static int packedSize(final byte[] input) throws IOException {
+        final var output = new ByteArrayOutputStream();
+        try (final var compressor = new Deflater(Deflater.BEST_COMPRESSION, true);
+             final var stream = new DeflaterOutputStream(output, compressor)) {
+            stream.write(input);
+        }
+        try (final var inflater = new Inflater(true);
+             final var stream = new InflaterInputStream(new ByteArrayInputStream(
+                     Arrays.copyOf(output.toByteArray(), output.size() + 1)), inflater)) {
+            assertArrayEquals(input, stream.readAllBytes());
+        }
+        return output.size();
+    }
+
+    @Test
+    void corpus(@TempDir final Path temp) throws Exception {
+        final var root = Path.of(System.getenv("AGM_CORPUS")).toAbsolutePath().normalize();
+        final var rows = new ArrayList<String>();
+        rows.add("source\tNASM\twarningsAsErrors\tsourceBytes\tpreprocess\texpansionObject\tparseAndValidate\tastObject\tpreview\tverification\tpayload\tfirstIssue");
+        rows.set(0, rows.getFirst() + "\trawBytes\tdeflateBytes\tsavedBytes\tmodelBits");
+        int preview = 0;
+        for (final var line : Files.readAllLines(Path.of("scripts/corpus38.txt"))) {
+            if (line.startsWith("#")) continue;
+            final var fields = line.split(" ", 2);
+            final var mode = AsmMode.valueOf("BITS" + fields[0]);
+            final var format = switch (mode) {
+                case BITS16 -> AsmNasmFormat.BIN;
+                case BITS32 -> AsmNasmFormat.WIN32;
+                case BITS64 -> AsmNasmFormat.WIN64;
+            };
+            final var name = fields[1];
+            final var input = root.resolve(name);
+            final var dir = temp.resolve("" + rows.size());
+            final var original = dir.resolve("original");
+            final var defines = new LinkedHashMap<String, String>();
+            final var includes = new ArrayList<>(List.of(input.getParent()));
+            if (name.startsWith("libjpeg-turbo/")) {
+                includes.addFirst(root.resolve("libjpeg-turbo/simd/nasm"));
+                defines.put("WIN" + fields[0], "1");
+                if (mode == AsmMode.BITS64) defines.put("__x86_64__", "1");
+            }
+            if (name.startsWith("fluxerator/")) includes.add(root);
+            final var options = new AsmPreprocessorVisitor.Options(defines, includes);
+            final var target = new AsmTarget(mode, EnumSet.allOf(AsmFeature.class));
+            final var row = new String[16];
+            Arrays.fill(row, "-");
+            row[0] = name;
+            row[1] = assemble(input, original, format, options, false);
+            final var raw = AsmInstructionSize.initializedBytes(original.resolve("module.obj"), format);
+            final int packed = packedSize(raw);
+            row[12] = Integer.toString(raw.length);
+            row[13] = Integer.toString(packed);
+            row[14] = Integer.toString(raw.length - packed);
+            row[15] = String.format(Locale.ROOT, "%.2f", AsmCompressionModel.bits(raw));
+            row[2] = assemble(input, dir.resolve("strict"), format, options, true);
+            if (format == AsmNasmFormat.BIN) {
+                assertEquals(name.endsWith("/spkrtubi.asm") ? 293 : 256, Files.size(original.resolve("module.obj")));
+                assertTrue(row[2].contains("number-overflow"), row[2]);
+            }
+            final var source = AsmSourceFile.read(input);
+            assertArrayEquals(Files.readAllBytes(input), source.bytes(), name);
+            row[3] = "OK";
+            try {
+                final var expansion = AsmPreprocessorVisitor.preprocess(source, options);
+                row[4] = "OK";
+                row[5] = compare(original, dir.resolve("expanded"), format, expansion.text());
+                final var program = AsmNasmParser.parse(expansion, target).program();
+                AsmValidationVisitor.validate(program);
+                row[6] = "OK";
+                row[7] = compare(original, dir.resolve("generated"), format, AsmNasmWriterVisitor.generate(program, format));
+                final var optimizer = new AsmFileOptimizer(target, format, options, AsmSourceOptimizer.Output.PRESERVE,
+                        AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, null, true);
+                final var report = optimizer.preview(input, null);
+                assertEquals(raw.length, report.before().bytes(), name);
+                row[8] = report.diff().isEmpty() ? "unchanged" : "changed";
+                row[9] = report.verification().verdict().name();
+                row[10] = report.before().bytes() + " -> " + report.after().bytes();
+                if (!row[7].equals("OK")) row[11] = "AST object mismatch";
+                if (!report.diff().isEmpty()) assertEquals("PROVED", row[9], name);
+                preview++;
+            } catch (final IllegalArgumentException | IllegalStateException | IOException e) {
+                row[11] = e.getMessage().strip().lines().limit(2).reduce("", (a, b) -> a + " " + b).strip();
+            }
+            rows.add(String.join("\t", Arrays.stream(row).map(s -> s.replace(root + File.separator, "")
+                    .replaceAll("[\\r\\n\\t]+", " ")).toList()));
+        }
+        Files.write(Path.of("build/corpus38.tsv"), rows);
+        assertEquals(95, rows.size());
+        assertTrue(preview >= 33, "Preview regression: " + preview);
+        for (final var line : rows.subList(1, rows.size())) {
+            final var fields = line.split("\t");
+            if (fields[6].equals("OK") || !fields[0].startsWith("libjpeg-turbo/"))
+                assertEquals("OK", fields[7], fields[0]);
+        }
+        assertTrue(rows.stream().filter(s -> s.startsWith("tubiform/"))
+                .allMatch(s -> s.split("\t")[11].contains("number-overflow")), "Expected displacement warning");
+        for (final var row : rows.subList(1, rows.size()))
+            assertEquals("OK", row.split("\t")[5], row);
+    }
+}

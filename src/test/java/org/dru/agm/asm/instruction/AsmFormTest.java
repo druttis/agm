@@ -43,6 +43,11 @@ class AsmFormTest {
             case TOP -> ST0;
             case MM -> MM1;
             case VECTOR -> XMM1;
+            case WIDE -> YMM1;
+            case SEG, SEG_DEST -> DS;
+            case ACC8 -> AL;
+            case ACC16 -> AX;
+            case PORT -> DX;
         };
     }
 
@@ -89,7 +94,7 @@ class AsmFormTest {
             for (final var op : AsmOpcode.values())
                 for (final var form : AsmInstructions.forms(op))
                     if (form.modes().contains(mode))
-                        nodes.add(sample(form, mode));
+                        nodes.add(op.countedLoop() ? 1 : nodes.size(), sample(form, mode));
             final var program = new AsmProgramNode(new AsmTarget(mode, Set.of(AsmFeature.values())),
                     new AsmSymbolTable(List.of(DEST.symbol()), List.of()),
                     List.of(new AsmSectionNode(AsmSection.TEXT, nodes)));
