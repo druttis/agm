@@ -411,9 +411,11 @@ Fas 33 använder `AsmPathFacts`, `AsmAvailableLoads` och `AsmRedundancyOptimizer
 
 ### Fas 34 – Global storleksoptimering av hela program
 
-- [ ] Sök efter kombinationer av blockordning, gemensamma avslutningar, hjälpfunktioner och instruktionsval över funktionsgränser. Bevara publika ingångar, ABI och observerbara layoutberoenden.
-- [ ] Mät hela modulen med NASM och räkna in hoppavstånd, justeringar, data och extra anropskod. Testa kombinationer där den lokalt minsta kandidaten ger ett större slutresultat.
-- [ ] Inför en reproducerbar sökbudget och behåll det bästa godkända resultatet när budgeten tar slut. Kontrollera att `SIZE` aldrig ökar den uppmätta totalstorleken.
+- [x] Sök efter kombinationer av blockordning, gemensamma avslutningar, hjälpfunktioner och instruktionsval över funktionsgränser. Bevara publika ingångar, ABI och observerbara layoutberoenden.
+- [x] Mät hela modulen med NASM och räkna in hoppavstånd, justeringar, data och extra anropskod. Testa kombinationer där den lokalt minsta kandidaten ger ett större slutresultat.
+- [x] Inför en reproducerbar sökbudget och behåll det bästa godkända resultatet när budgeten tar slut. Kontrollera att `SIZE` aldrig ökar den uppmätta totalstorleken.
+
+Fas 34 använder `AsmOptimizer.optimizeSize` och `AsmGlobalSize.search` för en flyttbar kodsektion med oförändrade datasektioner. Se [INSTRUCTIONS.md](INSTRUCTIONS.md) för verifieringsvillkor, budget och mätresultat.
 - [ ] Jämför program med olika kontrollflöden, minnesmönster och instruktionsuppsättningar mot sina respektive original. Redovisa kodstorlek, initialiserade data, söktid, verifieringsstatus och observerbara resultat.
 
 ### Fas 35 – Storleksoptimering efter länkning och komprimering

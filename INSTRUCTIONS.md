@@ -677,6 +677,35 @@ Använd bara detta läge för privat, stabilt minne med oförändrade åtkomstr�
 
 `AsmRedundancyTest` kontrollerar utvalda omskrivningar med Z3 med högst 64 steg och 32 vägar och återspelar fem avsiktligt felaktiga förslag i emulatorn. Looptestet kontrollerar analysens stabila intervall. Det ger inget obegränsat loopbevis. `AsmFunctionVerifierTest` jämför kontrakterade anrop för Win32 cdecl och Win64 med konkreta starttillstånd. `AsmDifferentialTest` jämför upprepade CMP, TEST och LEA med maskinkod på Windows x64 för fröna 17 och 234. Tester av reglerna ersätter inte verifiering av ett enskilt programs omskrivning.
 
+## Global storleksoptimering före länkning (fas 34)
+
+```java
+final var report = AsmOptimizer.optimizeSize(program, AsmNasmFormat.WIN64, 8);
+System.out.println(report.summary());
+final var smallest = report.program();
+```
+
+Detta är en valbar SIZE-sökning i Java. Budgeten räknar kandidatförsök inklusive fel, efter bortsortering av oförändrad och redan genererad NASM-kod. Originalet mäts separat. Bredden först och fast passordning gör sökningen reproducerbar med samma verktyg och indata. Sökningen kombinerar instruktionsval, återanvändning, blockordning, hopp, delade avslutningar, hjälpfunktioner och byten av intilliggande funktioner. Även verifierade mellanresultat som är lika stora eller större kan leda vidare. Bara en strikt mindre, verifierad modul ersätter den hittills bästa. Budgeten garanterar inget globalt minimum.
+
+`trials()` redovisar sökväg, eventuell mätning och verifiering per försök. `elapsedNanos()` omfattar även NASM och verifiering. COFF-måttet summerar kod och initialiserade data i objektet inklusive utfyllnad inom sektioner. BSS, objekthuvuden och relokeringstabeller ingår inte. BIN räknar hela filen och använder NASM:s sektionskarta för att särredovisa utfyllnad mellan sektioner.
+
+Förutsätt flyttbar kod i en exekverbar sektion, utan observation av kodbyte, absoluta placeringar eller avstånd utanför modellen. Ange alla extra lokala ingångar. Indirekta överföringar, externa mål, symboladresser och kända layoutberoenden blockerar sökningen. Datasektionerna måste förbli oförändrade. Standardläget jämför fysisk start, globala ingångar och alla funktioner med originalet i fas 18:s modell med högst 1 024 steg och 128 vägar. Z3-kontrollen kompletteras med körningar med frö 17 och 234 som jämför register, flaggor, minne, fel och utgång. Oavgjorda försök kan aldrig väljas.
+
+För slutna heltalsfunktioner med privata anropsramar kan man välja `AsmGlobalSize.search(program, format, budget, extraEntries, Optional.of(AsmAbi.WIN64))` eller motsvarande Win32 cdecl. Endast namngivna ABI-ingångar är då observerbara. Ange samtliga lokala sådana i `extraEntries`. Fas 19:s registermodell kräver raka spår med direkta överföringar, tillräcklig privat stack och inga explicita minnes- eller stackpekaråtkomster. Returvärde, bevarade register, stackpekare och synligt minne jämförs. Flyktiga register, aritmetiska flaggor och interna returadresser får vara oobserverade.
+
+Exempel från en körning av `AsmGlobalSizeTest`. Storlekarna anges i byte och tiderna är avrundade mätvärden.
+
+| Fall | Kod före → vald | Data | Tid (ms) | Kontroll |
+|---|---:|---:|---:|---|
+| Win64, två publika funktioner, budget 1 | 41 → 38 | 0 | 110 | Ekvivalent, 6 körningar |
+| Samma, budget 8, gemensamt avslut | 41 → 19 | 0 | 502 | Ekvivalent, 6 körningar |
+| Win64, ändrad funktionsordning | 137 → 134 | 0 | 126 | Ekvivalent, 8 körningar |
+| Win64, privat direktanrop | 12 → 6 | 0 | 388 | ABI-ekvivalent, 2 körningar |
+| Win32, block med minnesläsning | 8 → 6 | 3 | 97 | Ekvivalent, 2 körningar |
+| Win32, bakåthopp över ALIGN 128 | 131 → 131 | 0 | 93 | Ekvivalent kandidat på 135 byte avvisad |
+| BIN 16, justerad datasektion | 3 → 3 | 3 | 94 | Ekvivalent, totalen kvar på 7 inklusive utfyllnad |
+| Win64, SSE2 PXOR | 8 → 8 | 0 | 105 | Oavgjort i heltalsmodellen, originalet behölls |
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

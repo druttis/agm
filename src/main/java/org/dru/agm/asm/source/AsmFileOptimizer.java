@@ -208,17 +208,9 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
             } finally {
                 if (process.isAlive()) process.destroyForcibly();
             }
-            final var cost = new Cost(AsmInstructionSize.payload(obj, format), AsmScheduler.estimate(program, cpu));
-            long code = 0;
-            if (localSize != null) {
-                final var b = java.nio.ByteBuffer.wrap(Files.readAllBytes(obj)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                for (int i = 0; i < Short.toUnsignedInt(b.getShort(2)); i++) {
-                    final int h = 20 + i * 40;
-                    if ((b.getInt(h + 36) & 0x20) != 0 && b.getInt(h + 20) != 0)
-                        code += Integer.toUnsignedLong(b.getInt(h + 16));
-                }
-            }
-            return new Measurement(cost, code);
+            final var payload = format == AsmNasmFormat.BIN ? null : AsmInstructionSize.coff(obj);
+            final var cost = new Cost(payload == null ? Files.size(obj) : payload.bytes(), AsmScheduler.estimate(program, cpu));
+            return new Measurement(cost, localSize == null || payload == null ? 0 : payload.code());
         } finally {
             Files.deleteIfExists(obj);
             Files.deleteIfExists(asm);

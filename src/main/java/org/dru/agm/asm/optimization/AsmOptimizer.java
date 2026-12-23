@@ -14,6 +14,11 @@ import java.util.function.UnaryOperator;
 public final class AsmOptimizer {
     private AsmOptimizer() {}
 
+    public static AsmGlobalSize optimizeSize(final AsmProgramNode program, final AsmNasmFormat format,
+                                             final int budget) {
+        return AsmGlobalSize.search(program, format, budget, Set.of(), Optional.empty());
+    }
+
     public static AsmProgramNode superoptimize(final AsmProgramNode program, final int budget) {
         final var sequence = AsmSequence.from(program);
         return AsmSuperoptimizer.discover(sequence, budget)
