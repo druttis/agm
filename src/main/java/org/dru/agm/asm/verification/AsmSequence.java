@@ -22,7 +22,7 @@ public record AsmSequence(AsmTarget target, List<AsmInstructionNode> code) {
                     if (n.operands().size() != 3 || !(n.operands().get(1) instanceof AsmRegister))
                         throw new IllegalArgumentException("Expected IMUL register, register, immediate");
                 }
-                case NOP, MOV, LEA, PUSH, POP, NOT, NEG, INC, DEC, ADD, SUB, AND, OR, XOR, CMP, TEST -> { }
+                case NOP, CLD, STD, MOV, LEA, PUSH, POP, NOT, NEG, INC, DEC, ADD, SUB, AND, OR, XOR, CMP, TEST -> { }
                 default -> throw new IllegalArgumentException("Unsupported opcode " + n.opcode());
             }
             for (final var a : n.operands()) {

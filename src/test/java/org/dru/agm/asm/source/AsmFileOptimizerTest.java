@@ -2,7 +2,7 @@ package org.dru.agm.asm.source;
 
 import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
 import org.dru.agm.asm.optimization.*;
-import org.dru.agm.asm.verification.AsmVerification;
+import org.dru.agm.asm.verification.*;
 import org.dru.agm.asm.x86.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +29,62 @@ class AsmFileOptimizerTest {
             assertEquals(expected, status, data.toString());
         }
         return data.toString();
+    }
+
+    @Test
+    void counterexampleCannotBePublished() throws IOException {
+        final var base = optimizer();
+        final var strict = new AsmFileOptimizer(base.target(), base.format(), base.options(), base.output(),
+                base.goal(), base.cpu(), null, true);
+        final var input = Files.writeString(dir.resolve("input.asm"), "cld\nret\n");
+        final var out = Files.writeString(dir.resolve("output.asm"), "keep");
+        final var original = AsmPreprocessorVisitor.process(AsmSourceFile.read(input), strict.options());
+        final var changed = AsmSourceFile.parse(input, "std\nret\n");
+        final var proof = AsmVerification.check(
+                AsmNasmParser.parse(original.expansion(), strict.target()).program(),
+                AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(changed), strict.target()).program(),
+                new AsmFlow.Limits(8, 2));
+        assertEquals(AsmVerification.Verdict.COUNTEREXAMPLE, proof.verdict());
+        final var cost = new AsmOptimizationSearch.Cost(2, 2);
+        for (final var path : List.of(input, out)) {
+            final var report = new AsmFileOptimizer.Report(path, false, cost, cost, "", proof, List.of());
+            final var error = assertThrows(IOException.class,
+                    () -> strict.saveVerified(original, report, changed.bytes(), true, path.equals(input)));
+            assertTrue(error.getMessage().contains("COUNTEREXAMPLE"));
+        }
+        assertEquals("cld\nret\n", Files.readString(input));
+        assertEquals("keep", Files.readString(out));
+    }
+
+    @Test
+    void strictPolicy() {
+        final var base = optimizer();
+        final var strict = new AsmFileOptimizer(base.target(), base.format(), base.options(), base.output(),
+                base.goal(), base.cpu(), null, true);
+        for (final var verdict : AsmVerification.Verdict.values()) {
+            assertEquals(verdict != AsmVerification.Verdict.PROVED, strict.rejects(verdict, true));
+            assertEquals(verdict == AsmVerification.Verdict.COUNTEREXAMPLE, base.rejects(verdict, true));
+            assertEquals(base.rejects(verdict, true), strict.rejects(verdict, false));
+        }
+    }
+
+    @Test
+    @Tag("native")
+    void strictSaveAndPreview() throws IOException {
+        final var text = "global entry\nentry:\n  mov eax,eax\n  ret\n";
+        final var input = Files.writeString(dir.resolve("strict.asm"), text);
+        final var output = Files.writeString(dir.resolve("result.asm"), "keep");
+        final var file = input.toString();
+        final var preview = cli(0, file, "--strict", "--preview", "--output-mode", "expanded");
+        assertTrue(preview.contains("save blocked"), preview);
+        assertTrue(cli(1, file, "--strict", "--output-mode", "expanded", "-o", output.toString())
+                .contains("INCONCLUSIVE"));
+        cli(1, file, "--strict", "--output-mode", "expanded", "--in-place");
+        assertEquals(text, Files.readString(input));
+        assertEquals("keep", Files.readString(output));
+        Files.writeString(input, "mov eax,eax\nret\n");
+        assertTrue(cli(0, file, "--strict", "--goal", "size", "-o", output.toString()).contains("PROVED"));
+        assertEquals("ret", Files.readString(output).strip());
     }
 
     @Test

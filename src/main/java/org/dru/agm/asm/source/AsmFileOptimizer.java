@@ -18,7 +18,13 @@ import static java.nio.file.StandardCopyOption.*;
 /** One immutable configuration for preview and save. Each run reads a fresh snapshot. */
 public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options options,
                                Output output, AsmOptimizationGoal goal, AsmProcessor cpu,
-                               AsmLocalSize.Contract localSize) {
+                               AsmLocalSize.Contract localSize, boolean strict) {
+    public AsmFileOptimizer(final AsmTarget target, final AsmNasmFormat format, final Options options,
+                            final Output output, final AsmOptimizationGoal goal, final AsmProcessor cpu,
+                            final AsmLocalSize.Contract localSize) {
+        this(target, format, options, output, goal, cpu, localSize, false);
+    }
+
     public AsmFileOptimizer(final AsmTarget target, final AsmNasmFormat format, final Options options,
                             final Output output, final AsmOptimizationGoal goal, final AsmProcessor cpu) {
         this(target, format, options, output, goal, cpu, null);
@@ -115,7 +121,7 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
         // Relocation to another directory or command-line definitions must not reinterpret the output.
         final var intendedOptions = output == Output.EXPANDED ? new Options(Map.of(), List.of()) : options;
         final var intended = AsmPreprocessorVisitor.preprocess(candidate, intendedOptions);
-        if (!intended.text().equals(rewritten.expansion().text()))
+        if (!intended.sameContent(rewritten.expansion()))
             throw new IOException("Output location or definitions change the expansion");
         final var last = measure(reread, after, options);
         if (output == Output.EXPANDED && !options.definitions().isEmpty())
@@ -126,17 +132,28 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
             details.add("Code " + first.code() + " -> " + last.code() + ", data " + first.data() + " -> " + last.data());
         }
         final var verification = AsmVerification.check(before, after, new AsmFlow.Limits(1024, 128));
+        final boolean changed = !Arrays.equals(source.bytes(), bytes);
+        final boolean rejected = rejects(verification.verdict(), changed);
+        if (strict) details.add("Strict verification: " + (rejected ? "save blocked" : "save allowed"));
         final var report = new Report(out, save, first.cost(), last.cost(), diff(source, reread),
                 verification, result.skipped(), details);
-        if (save) {
-            if (verification.verdict() == AsmVerification.Verdict.COUNTEREXAMPLE)
-                throw new IOException("Rejected rewrite: " + verification.summary());
-            for (final var entry : original.files().entrySet())
-                if (!Arrays.equals(entry.getValue().bytes(), Files.readAllBytes(entry.getKey())))
-                    throw new IOException("Source changed during optimization: " + entry.getKey());
-            if (!replace || !Arrays.equals(source.bytes(), bytes)) publish(out, bytes);
-        }
+        if (save) saveVerified(original, report, bytes, changed, replace);
         return report;
+    }
+
+    void saveVerified(final AsmPreprocessorVisitor.Unit original, final Report report, final byte[] bytes,
+                      final boolean changed, final boolean replace) throws IOException {
+        if (rejects(report.verification().verdict(), changed))
+            throw new IOException("Rejected rewrite: " + report.verification().summary());
+        for (final var entry : original.files().entrySet())
+            if (!Arrays.equals(entry.getValue().bytes(), Files.readAllBytes(entry.getKey())))
+                throw new IOException("Source changed during optimization: " + entry.getKey());
+        if (!replace || changed) publish(report.destination(), bytes);
+    }
+
+    boolean rejects(final AsmVerification.Verdict verdict, final boolean changed) {
+        return verdict == AsmVerification.Verdict.COUNTEREXAMPLE
+                || strict && changed && verdict != AsmVerification.Verdict.PROVED;
     }
 
     private static void protect(final AsmPreprocessorVisitor.Unit unit, final Path main, final Path out)

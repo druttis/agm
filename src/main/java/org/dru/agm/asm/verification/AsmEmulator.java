@@ -1,6 +1,8 @@
 package org.dru.agm.asm.verification;
 
+import org.dru.agm.asm.ast.AsmInstructionNode;
 import org.dru.agm.asm.instruction.AsmEffects.Flag;
+import org.dru.agm.asm.instruction.AsmInstructions;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.x86.*;
 
@@ -128,6 +130,49 @@ public final class AsmEmulator {
         }
     }
 
+    /** Concrete string operations use a separate budget. A fault leaves completed iterations visible. */
+    public static Execution runString(final AsmTarget target, final AsmInstructionNode instruction,
+                                      final State input, final int maxIterations) {
+        AsmInstructions.resolve(instruction, target);
+        final var op = instruction.opcode();
+        final int bytes = switch (op) {
+            case LODSB -> 1;
+            case LODSW -> 2;
+            case LODSD, SCASD, REP_STOSD -> 4;
+            default -> throw new IllegalArgumentException("Expected a string operation");
+        };
+        if (maxIterations < 0) throw new IllegalArgumentException("Negative iteration limit");
+        final var initial = run(new AsmSequence(target, List.of()), input);
+        final var regs = new ArrayList<>(initial.registers);
+        var memory = initial.memory;
+        var flags = initial.flags;
+        final var index = op == SCASD || op == REP_STOSD ? AsmRegister.EDI : AsmRegister.ESI;
+        final long count = op == REP_STOSD ? read(regs, AsmRegister.ECX) : 1;
+        for (int i = 0; i < count; i++) {
+            if (i == maxIterations || !flags.containsKey(DF))
+                return new Execution(new State(regs, flags, memory, null), "#inconclusive", i);
+            final long address = read(regs, index);
+            try {
+                if (op == REP_STOSD) {
+                    memory = memory.store(address, bytes, read(regs, AsmRegister.EAX));
+                    write(regs, AsmRegister.ECX, count - i - 1);
+                } else {
+                    final long value = memory.load(address, bytes);
+                    if (op == SCASD) {
+                        final var cmp = new AsmInstructionNode(CMP, AsmRegister.EAX, new AsmImmediate(value));
+                        flags = run(new AsmSequence(target, List.of(cmp)), initial).flags;
+                    } else {
+                        write(regs, bytes == 1 ? AsmRegister.AL : bytes == 2 ? AsmRegister.AX : AsmRegister.EAX, value);
+                    }
+                }
+                write(regs, index, address + (flags.get(DF) ? -bytes : bytes));
+            } catch (final AsmMemoryImage.Denied fault) {
+                return new Execution(new State(regs, flags, memory, fault.fault), "#fault", i);
+            }
+        }
+        return new Execution(new State(regs, flags, memory, null), "#end", (int) count);
+    }
+
     public static State run(final AsmSequence sequence, final State input) {
         if (input.fault != null)
             throw new IllegalArgumentException("Faulted initial state");
@@ -141,6 +186,10 @@ public final class AsmEmulator {
         flags.putAll(input.flags);
         for (final var n : sequence.code()) {
             final var op = n.opcode();
+            if (op == CLD || op == STD) {
+                flags.put(DF, op == STD);
+                continue;
+            }
             if (op == NOP)
                 continue;
             if (op == MOV || op == LEA || op == PUSH || op == POP) {

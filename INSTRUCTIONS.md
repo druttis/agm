@@ -456,7 +456,7 @@ final var text = AsmNasmWriterVisitor.generate(parsed.program(), AsmNasmFormat.W
 
 Ange funktionsgränser som tredje argument, exempelvis `List.of(new AsmNasmParser.FunctionRange("first", "second"), new AsmNasmParser.FunctionRange("second", null))`. Slutetiketten ingår i nästa intervall och null betyder sektionsslut. Använd `parsed.requireFunctions()` inför pass som kräver fullständig funktionsindelning av körbara sektioner. Varken GLOBAL eller RET skapar automatiskt en funktion.
 
-Instruktionstabellen avgör tillåtna former och hjälper till att härleda minnesstorlek. Ange storleken vid tvetydighet. Parsern stöder heltalsuttryck, en symbol med konstant tillägg, bas och skalat index samt REL, ABS och DEFAULT REL i 64-bitarsläge. Sätt parenteser kring skift och bitoperationer i sammansatta adresser. Data stöder heltal, enkla eller dubbla citattecken med UTF-8 och symbolvärden i DW, DD och DQ. `AsmDataNode.references()` anger vilka element som ersätter nollor i bytefältet. ALIGN kan ange ett fyllnadsbyte med DB. Använd ALIGNB i BSS.
+Instruktionstabellen avgör tillåtna former och hjälper till att härleda minnesstorlek. Ange storleken vid tvetydighet. Parsern stöder heltalsuttryck, en symbol med konstant tillägg, bas och skalat index samt REL, ABS och DEFAULT REL i 64-bitarsläge. Sätt parenteser kring skift och bitoperationer i sammansatta adresser. Data stöder heltal, strängar inom enkla eller dubbla citattecken i ursprungsfilens teckenkodning och symbolvärden i DW, DD och DQ. `AsmDataNode.references()` anger vilka element som ersätter nollor i bytefältet. ALIGN kan ange ett fyllnadsbyte med DB. Använd ALIGNB i BSS.
 
 Den här delmängden utelämnar bland annat layoututtryck med $ och $$, symbolskillnader, flyttalsliteraler, tvingad omedelbar operandbredd och byte av processorläge i samma modul. `AsmNasmParser.ParseException.line()` ger ursprungsrad, tokenintervall och expansionsspår. `parsed.origins()` kopplar de skapade instruktionerna till motsvarande rader. NASM-testerna jämför hela 16-bitars binärfilen och Win32- och Win64-objekten inklusive symboler och relokeringar. Endast COFF-tidsstämpeln normaliseras.
 
@@ -497,6 +497,7 @@ Ta bort `--preview` för att skriva `examples/optimize.optimized.asm`. Utelämna
 | `-D NAMN=VÄRDE`, `-I KATALOG` | Kan upprepas. Ett utelämnat värde blir 1. Filens katalog söks före angivna sökvägar. |
 | `--output-mode preserve\|expanded` | Standard är preserve. Expanded skriver en fristående fil för vald konfiguration. |
 | `--goal size\|speed\|balanced` | Kostnadsmål för sökningen i fas 15. Standard är balanced. |
+| `--strict` | Kräv `PROVED` för hela programmet när utfilens byte skiljer sig från originalet. |
 | `--cpu skylake\|zen5` | Profil för uppskattade cykler. Standard är skylake. |
 
 Java-API:t finns i `org.dru.agm.asm.source`.
@@ -513,7 +514,7 @@ System.out.println(report.summary());
 
 Använd `save(input, destination)` för separat fil, med null för standardnamnet. `previewReplacement(input)` och `replaceOriginal(input)` gäller originalfilen. Varje anrop läser filerna på nytt. Förhandsgranskningen visar en textdiff, överhoppade rader, uppskattade cykler och NASM:s byteantal för binärfilen eller de initialiserade sektionerna i COFF.
 
-Verktyget läser in de kodade resultatbyten med målfilens sökväg och kontrollerar att flytt eller definitioner inte ändrar expansionen. NASM assemblerar både in- och utdata med samma läge, format, definitioner och sökvägar. Använd NASM-läsbar källtext, helst UTF-8. `PROVED` gäller modellen och gränserna i rapporten. `INCONCLUSIVE` tillåter sparning efter övriga kontroller, exempelvis för publika symboler utanför Z3-modellen. `COUNTEREXAMPLE` stoppar sparningen. En temporär fil i målkatalogen kontrolleras mot de verifierade byten före atomiskt namnbyte. Saknas stöd för atomiskt namnbyte avbryts sparningen.
+Verktyget läser in de kodade resultatbyten med målfilens sökväg och kontrollerar att flytt eller definitioner inte ändrar expansionen. NASM assemblerar både in- och utdata med samma läge, format, definitioner och sökvägar. Använd NASM-läsbar källtext, helst UTF-8. `PROVED` gäller modellen och gränserna i rapporten. I standardläget tillåter `INCONCLUSIVE` sparning efter övriga kontroller, exempelvis för publika symboler utanför Z3-modellen. `COUNTEREXAMPLE` stoppar sparningen. En temporär fil i målkatalogen kontrolleras mot de verifierade byten före atomiskt namnbyte. Saknas stöd för atomiskt namnbyte avbryts sparningen.
 
 ## 4klang i Win32
 
@@ -591,6 +592,16 @@ fc /b build\original.raw build\optimized.raw
 ```
 
 För sektionsvarianten genererar du först rätt `optimized.asm` med AGM. Lägg sedan till `-DUSE_SECTIONS=1` vid assemblering av både testprogrammet och originalet. Ingången blir då `__4klang_render@4`. Båda originalen och båda optimerade varianterna gav identiska 52 496 640 byte ljuddata på testmaskinen med SHA-256 `a329e9faf7840f854d4467e9e85e1aebfd263b30cbbbf80e543019ce6e60c7ca`. Resultatet gäller denna låt och körmiljö.
+
+## Korrekthet och robusthet (fas 30)
+
+Med `--strict --preview` visar rapporten om sparning skulle blockeras. I Java anger du de två sista argumenten till `AsmFileOptimizer` som `null, true` för vanlig sökning eller `contract, true` för lokal storlekssökning. Lokala bevis räcker inte när helhetskontrollen är oavgjord. Även rena formateringsändringar kräver bevis i strikt läge. En byteidentisk kopia får sparas vid oavgjort resultat.
+
+För äldre källfiler anger du exempelvis `Charset.forName("windows-1252")` som reservkodning i `AsmPreprocessorVisitor.Options`. Vid separat inläsning anger du även huvudfilens kodning i `AsmSourceFile.read`. Varje sträng i ett datadirektiv följer den fil där strängen skrevs, även vid makroexpansion. NASM-testet jämför Win32-objektens data och etikettvärden för UTF-8 och Windows-1252.
+
+`AsmEffects.ARITHMETIC` omfattar CF, PF, AF, ZF, SF och OF. DF spåras separat. Emulatorn och Z3 stöder `CLD` och `STD`. För enskilda 32-bitars stränginstruktioner använder du `AsmEmulator.runString(target, instruction, input, maxIterations)`. Resultatet anger antalet slutförda iterationer. Okänd riktning när den behövs eller slut på iterationsbudgeten ger oavgjort resultat. Vid minnesfel finns redan slutförda iterationer kvar i tillståndet. Stränginstruktionerna ingår ännu inte i Z3-modellen.
+
+Den lokala passkedjan i `AsmOptimizer.optimize` söker en stabil punkt i högst 128 varv. Vid en cykel rapporterar ett `IllegalStateException` de upprepade varvgränserna och vilka pass som ändrade trädet under cykeln. Vid gränsen rapporteras de ändrande passen i sista varvet. Den kostnadsstyrda sökningen har en separat sökbudget.
 
 ## Verifiering
 

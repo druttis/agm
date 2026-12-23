@@ -245,7 +245,8 @@ public final class AsmSimdEmulator {
         }
         if (op == COMISS || op == COMISD || op == UCOMISS || op == UCOMISD) {
             final var flags = new EnumMap<Flag, Boolean>(Flag.class);
-            for (final var flag : Flag.values())
+            flags.putAll(cpu.flags());
+            for (final var flag : AsmEffects.ARITHMETIC)
                 flags.put(flag, false);
             flags.put(Flag.CF, result.testBit(0));
             flags.put(Flag.PF, result.testBit(1));

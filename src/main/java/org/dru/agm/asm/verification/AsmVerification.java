@@ -23,7 +23,7 @@ public record AsmVerification(Verdict verdict, AsmTarget target, AsmFlow.Limits 
 
     public String model() { return "Z3 integer bit-vectors and flat byte arrays"; }
     public String assumptions() {
-        return "Single entry, local labels, RET as exit, all GPRs, arithmetic flags, memory and faults observable";
+        return "Single entry, local labels, RET as exit, all GPRs, arithmetic flags, DF, memory and faults observable";
     }
     public int timeoutMillisPerQuery() { return AsmSymbolic.TIMEOUT_MS; }
 

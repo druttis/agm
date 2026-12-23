@@ -1,12 +1,14 @@
 package org.dru.agm.asm.optimization;
 
-import org.dru.agm.asm.ast.AsmProgramNode;
+import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
 import org.dru.agm.asm.module.AsmSymbol;
-import java.util.Set;
 import org.dru.agm.asm.validation.AsmValidationVisitor;
 import org.dru.agm.asm.verification.AsmSequence;
 import org.dru.agm.asm.verification.AsmSuperoptimizer;
+
+import java.util.*;
+import java.util.function.UnaryOperator;
 
 public final class AsmOptimizer {
     private AsmOptimizer() {}
@@ -48,18 +50,55 @@ public final class AsmOptimizer {
 
     /** Enable only when SP-relative accesses refer to private, nonvolatile storage. */
     public static AsmProgramNode optimize(final AsmProgramNode program, final boolean privateStack) {
+        return converge(program, 128, List.of(
+                new Pass("AsmSimdOptimizer", AsmSimdOptimizer::optimize),
+                new Pass("AsmBranchOptimizer", AsmBranchOptimizer::optimize),
+                new Pass("AsmInstructionOptimizer", p -> AsmInstructionOptimizer.optimize(p, privateStack)),
+                new Pass("AsmPeepholeVisitor", AsmPeepholeVisitor::optimize),
+                new Pass("AsmJumpOptimizationVisitor", AsmJumpOptimizationVisitor::optimize),
+                new Pass("AsmDeadCodeVisitor", AsmDeadCodeVisitor::optimize)));
+    }
+
+    record Pass(String name, UnaryOperator<AsmProgramNode> transform) {}
+
+    // Compare at round boundaries, where the next pass is always the same.
+    // These passes retain data, reservations and alignment nodes by identity.
+    private static Object snapshot(final AsmNode node) {
+        return switch (node) {
+            case AsmProgramNode p -> p.sections().stream().map(AsmOptimizer::snapshot).toList();
+            case AsmSectionNode s -> List.of(s.section(), s.children().stream().map(AsmOptimizer::snapshot).toList());
+            case AsmFunctionNode f -> List.of(f.symbol(), snapshot(f.body()));
+            case AsmBlockNode b -> b.children().stream().map(AsmOptimizer::snapshot).toList();
+            case AsmLabelNode l -> l.symbol();
+            case AsmInstructionNode i -> List.of(i.opcode(), i.encoding(), i.operands());
+            default -> node;
+        };
+    }
+
+    static AsmProgramNode converge(final AsmProgramNode program, final int limit, final List<Pass> passes) {
+        final var seen = new HashMap<Object, Integer>();
+        final var history = new ArrayList<String>();
         var current = program;
-        while (true) {
-            final var branches = AsmBranchOptimizer.optimize(AsmSimdOptimizer.optimize(current));
-            final var instructions = AsmInstructionOptimizer.optimize(branches, privateStack);
-            final var local = AsmPeepholeVisitor.optimize(instructions);
-            final var jumps = AsmJumpOptimizationVisitor.optimize(local);
-            final var next = AsmDeadCodeVisitor.optimize(jumps);
-            if (next == current) {
-                AsmValidationVisitor.validate(next);
-                return next;
+        for (int round = 1; ; round++) {
+            final var start = current;
+            final var changed = new StringJoiner(", ");
+            for (final var pass : passes) {
+                final var next = pass.transform().apply(current);
+                if (next != current) changed.add(pass.name());
+                current = next;
             }
-            current = next;
+            if (changed.length() == 0) {
+                AsmValidationVisitor.validate(current);
+                return current;
+            }
+            history.add(changed.toString());
+            if (round == 1) seen.put(snapshot(start), 0);
+            final var previous = seen.putIfAbsent(snapshot(current), round);
+            if (previous != null)
+                throw new IllegalStateException("Optimization cycle " + previous + " -> " + round
+                        + ", changing passes: " + history.subList(previous, round));
+            if (round >= limit)
+                throw new IllegalStateException("Optimization round limit " + limit + ", changing passes: " + changed);
         }
     }
 }

@@ -40,7 +40,8 @@ public final class AsmPeepholeVisitor extends AsmInstructionPass {
     AsmInstructionNode replace(final int position, final AsmInstructionNode node) {
         if (node.opcode() == MOV && node.operands().getFirst() instanceof AsmRegister r
                 && node.operands().getLast() instanceof AsmImmediate i && i.value() == 0
-                && live.after().get(position).flags().isEmpty() && safeUntilOverwrite(position))
+                && Collections.disjoint(live.after().get(position).flags(), AsmEffects.ARITHMETIC)
+                && safeUntilOverwrite(position))
             return new AsmInstructionNode(XOR, r, r);
         return node;
     }
@@ -50,7 +51,7 @@ public final class AsmPeepholeVisitor extends AsmInstructionPass {
             final var effects = graph.sites().get(i).effects();
             if (effects.mayTrap() || effects.flow() != AsmEffects.Flow.NEXT)
                 return false;
-            if (effects.flagsWritten().size() == AsmEffects.Flag.values().length)
+            if (effects.flagsWritten().containsAll(AsmEffects.ARITHMETIC))
                 return true;
         }
         return false;

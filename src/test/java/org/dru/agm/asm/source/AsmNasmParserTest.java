@@ -9,6 +9,7 @@ import org.dru.agm.asm.x86.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.*;
 import java.nio.file.*;
 import java.util.*;
 
@@ -166,7 +167,32 @@ class AsmNasmParserTest {
     }
 
     static byte[] assemble(final Path dir, final AsmNasmFormat format, final String text) throws Exception {
-        Files.writeString(dir.resolve("module.asm"), text);
+        return assemble(dir, format, text, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @Tag("native")
+    void dataEncodingAndLabelOffsets(@TempDir final Path dir) throws Exception {
+        final var utf = StandardCharsets.UTF_8;
+        final var legacy = Charset.forName("windows-1252");
+        for (final var charset : List.of(utf, legacy)) {
+            final var text = "bits 32\nsection .data\ndb 'å'\n%include \"data.inc\"\ndb item\nafter: dd after\n";
+            Files.writeString(dir.resolve("data.inc"), "%define item 'å'\ndb 'å'\n", legacy);
+            final var options = new AsmPreprocessorVisitor.Options(Map.of(), List.of(), legacy, 64, 4096);
+            final var original = assemble(dir, AsmNasmFormat.WIN32, text, charset);
+            final var file = AsmSourceFile.read(dir.resolve("module.asm"), charset);
+            final var expansion = AsmPreprocessorVisitor.preprocess(file, options);
+            final var decoded = AsmSourceFile.parse(file.path(), text);
+            assertEquals(charset.equals(utf), expansion.sameContent(AsmPreprocessorVisitor.preprocess(decoded, options)));
+            final var program = AsmNasmParser.parse(expansion, new AsmTarget(BITS32, Set.of())).program();
+            final var generated = AsmNasmWriterVisitor.generate(program, AsmNasmFormat.WIN32);
+            assertArrayEquals(original, assemble(dir, AsmNasmFormat.WIN32, generated), generated);
+        }
+    }
+
+    private static byte[] assemble(final Path dir, final AsmNasmFormat format, final String text,
+                                   final Charset charset) throws Exception {
+        Files.writeString(dir.resolve("module.asm"), text, charset);
         final var process = new ProcessBuilder(System.getenv().getOrDefault("NASM_EXE", "nasm"),
                 "-Werror", "-f", format.format(), "-o", "module.obj", "module.asm")
                 .directory(dir.toFile()).redirectErrorStream(true).start();

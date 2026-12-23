@@ -423,6 +423,13 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
         for (final var token : tokens)
             charge(1L + token.value().length());
         charge(trace.size());
-        output.add(new Line(tokens, span, trace));
+        // A macro argument and its definition can come from differently encoded files.
+        output.add(new Line(tokens.stream().map(this::withSourceEncoding).toList(), span, trace));
+    }
+
+    private Token withSourceEncoding(final Token token) {
+        if (token.kind() != STRING) return token;
+        final var file = includes.get(token.origin().file().toAbsolutePath().normalize());
+        return file == null ? token : new Token(token.kind(), token.value(), token.origin(), file.charset());
     }
 }

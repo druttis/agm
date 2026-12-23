@@ -91,7 +91,7 @@ public final class AsmInstructions {
                 conditional.add(op, reg(size, READ_WRITE), mem(size, READ));
             }
         }
-        for (final var op : List.of(NOP, CLC, STC, CMC))
+        for (final var op : List.of(NOP, CLC, STC, CMC, CLD, STD))
             base.add(op);
         for (final var size : List.of(BYTE, WORD, DWORD, QWORD)) {
             final var g = new Group(table, size == QWORD ? LONG : ALL, null);

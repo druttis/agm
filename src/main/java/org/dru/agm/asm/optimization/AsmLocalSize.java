@@ -37,7 +37,7 @@ public final class AsmLocalSize {
         this.contract = contract;
         graph = AsmControlFlow.build(program);
         live = contract.volatileReturnFlags() ? AsmLiveness.analyze(graph,
-                new AsmLiveness.Live(EnumSet.allOf(AsmRegister.class), Set.of())) : AsmLiveness.analyze(graph);
+                new AsmLiveness.Live(EnumSet.allOf(AsmRegister.class), Set.of(Flag.DF))) : AsmLiveness.analyze(graph);
         for (int i = 0; i < graph.sites().size(); i++)
             positions.put(graph.sites().get(i).node(), i);
     }

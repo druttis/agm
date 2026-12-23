@@ -8,7 +8,8 @@ import org.dru.agm.asm.source.AsmExpansion.Token;
 import org.dru.agm.asm.x86.*;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.util.*;
 
 import static org.dru.agm.asm.source.AsmSourceToken.Kind.*;
@@ -80,7 +81,13 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
             if (part.size() == 1 && part.getFirst().kind() == STRING) {
                 final var text = part.getFirst().value();
                 if (text.charAt(0) == 96) throw new IllegalArgumentException("Unsupported escaped string");
-                bytes.writeBytes(text.substring(1, text.length() - 1).getBytes(StandardCharsets.UTF_8));
+                try {
+                    final var encoded = part.getFirst().charset().newEncoder()
+                            .encode(CharBuffer.wrap(text, 1, text.length() - 1));
+                    while (encoded.hasRemaining()) bytes.write(encoded.get());
+                } catch (final CharacterCodingException e) {
+                    throw new IllegalArgumentException("Unencodable data string", e);
+                }
                 while (bytes.size() % size.bytes() != 0) bytes.write(0);
                 continue;
             }

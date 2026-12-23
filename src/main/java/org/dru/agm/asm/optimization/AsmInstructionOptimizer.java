@@ -50,13 +50,13 @@ public final class AsmInstructionOptimizer extends AsmInstructionPass {
     }
 
     private boolean flagsDead(final int i) {
-        if (!live.after().get(i).flags().isEmpty())
+        if (!Collections.disjoint(live.after().get(i).flags(), AsmEffects.ARITHMETIC))
             return false;
         for (int j = i + 1; j < graph.sites().size(); j++) {
             final var e = graph.sites().get(j).effects();
             if (e.mayTrap() || e.flow() != AsmEffects.Flow.NEXT)
                 return false;
-            if (e.flagsWritten().size() == AsmEffects.Flag.values().length)
+            if (e.flagsWritten().containsAll(AsmEffects.ARITHMETIC))
                 return true;
         }
         return false;

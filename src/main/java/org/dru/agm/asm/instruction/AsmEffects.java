@@ -20,7 +20,8 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                          Set<Flag> flagsRead, Set<Flag> flagsWritten, Set<Flag> flagsUndefined,
                          boolean readsMemory, boolean writesMemory, Flow flow, int x87Delta,
                          FpuState fpuState, boolean mayTrap) {
-    public enum Flag { CF, PF, AF, ZF, SF, OF }
+    public enum Flag { CF, PF, AF, ZF, SF, OF, DF }
+    public static final Set<Flag> ARITHMETIC = Set.of(CF, PF, AF, ZF, SF, OF);
     public enum Flow { NEXT, BRANCH, JUMP, CALL, RETURN }
     public enum FpuState { NONE, X87, MMX, EMPTY_TAGS, MXCSR }
 
@@ -103,7 +104,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
             final boolean division = op == DIV || op == IDIV;
             if (division) {
                 trap = true;
-                undefined.addAll(EnumSet.allOf(Flag.class));
+                undefined.addAll(ARITHMETIC);
             } else {
                 defined.addAll(EnumSet.of(CF, OF));
                 undefined.addAll(EnumSet.of(PF, AF, ZF, SF));
@@ -175,15 +176,16 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                 case ADD, ADC, SUB, SBB, NEG, CMP -> {
                     if (op == ADC || op == SBB)
                         used.add(CF);
-                    defined.addAll(EnumSet.allOf(Flag.class));
+                    defined.addAll(ARITHMETIC);
                 }
-                case INC, DEC -> defined.addAll(EnumSet.complementOf(EnumSet.of(CF)));
+                case INC, DEC -> defined.addAll(EnumSet.complementOf(EnumSet.of(CF, DF)));
                 case AND, OR, XOR, TEST -> {
-                    defined.addAll(EnumSet.complementOf(EnumSet.of(AF)));
+                    defined.addAll(EnumSet.complementOf(EnumSet.of(AF, DF)));
                     undefined.add(AF);
                 }
                 case MUL, IMUL, DIV, IDIV -> product(op, form);
                 case SHL, SAL, SHR, SAR, ROL, ROR -> shift(node, form);
+                case CLD, STD -> defined.add(DF);
                 case CLC, STC, CMC -> {
                     if (op == CMC)
                         used.add(CF);
@@ -194,19 +196,22 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     (op == PUSHAD ? reads : writes).addAll(EnumSet.of(EAX, EBX, ECX, EDX, ESI, EDI, EBP));
                 }
                 case LODSB, LODSW, LODSD -> {
+                    used.add(DF);
                     reads.add(ESI);
                     writes.add(ESI);
                     writes.add(op == LODSB ? AL : op == LODSW ? AX : EAX);
                     load = true;
                 }
                 case SCASD -> {
+                    used.add(DF);
                     reads.add(EAX);
                     reads.add(EDI);
                     writes.add(EDI);
                     load = true;
-                    defined.addAll(EnumSet.allOf(Flag.class));
+                    defined.addAll(ARITHMETIC);
                 }
                 case REP_STOSD -> {
+                    used.add(DF);
                     reads.addAll(EnumSet.of(EAX, EDI, ECX));
                     writes.addAll(EnumSet.of(EDI, ECX));
                     store = true;
@@ -266,7 +271,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     delta = -1;
                 }
                 case FUCOMI, FUCOMIP -> {
-                    defined.addAll(EnumSet.allOf(Flag.class));
+                    defined.addAll(ARITHMETIC);
                     if (op == FUCOMIP)
                         delta = -1;
                 }
@@ -277,7 +282,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     fpu = FpuState.MXCSR;
                     trap = true;
                     if (op == COMISS || op == UCOMISS || op == COMISD || op == UCOMISD)
-                        defined.addAll(EnumSet.allOf(Flag.class));
+                        defined.addAll(ARITHMETIC);
                 }
                 case SHUFPS, SHUFPD, PSHUFD, MOV, MOVZX, MOVSX, MOVSXD, LEA, XCHG, NOP, NOT, MOVD, MOVQ, PADDB, PADDW,
                      PADDD, PSUBB, PSUBW, PSUBD, PMULLW, PXOR, PAND, POR, MOVSS, MOVAPS, MOVUPS,

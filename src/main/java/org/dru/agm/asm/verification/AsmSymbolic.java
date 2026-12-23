@@ -168,6 +168,10 @@ public final class AsmSymbolic {
     private void execute(final AsmSequence sequence) {
         for (final var node : sequence.code()) {
             final var op = node.opcode();
+            if (op == CLD || op == STD) {
+                flags.put(DF, ctx.mkBool(op == STD));
+                continue;
+            }
             if (op == NOP)
                 continue;
             if (op == MOV || op == LEA || op == PUSH || op == POP) {

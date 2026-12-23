@@ -55,9 +55,11 @@ class AsmVerificationTest {
     void aliasingOverflowAndCarry() {
         final var code = seq(op(MOV, RAX, new AsmImmediate(-1)), op(MOV, AH, new AsmImmediate(127)),
                 op(ADD, AH, new AsmImmediate(1)));
-        final var state = AsmEmulator.run(code, AsmEmulator.State.random(4));
+        final var input = AsmEmulator.State.random(4);
+        final var state = AsmEmulator.run(code, input);
+        assertEquals(input.flags().get(Flag.DF), state.flags().get(Flag.DF));
         assertEquals(0xffff_ffff_ffff_80ffL, state.registers().getFirst());
-        for (final var flag : Flag.values())
+        for (final var flag : AsmEffects.ARITHMETIC)
             assertEquals(Set.of(Flag.OF, Flag.SF, Flag.AF).contains(flag), state.flags().get(flag));
         assertFalse(AsmSymbolic.equivalent(seq(op(MOV, EAX, EAX)), seq()));
         assertTrue(AsmSymbolic.equivalent(seq(op(MOV, AH, AH)), seq()));
@@ -65,6 +67,45 @@ class AsmVerificationTest {
         assertFalse(AsmSymbolic.equivalent(seq(op(XOR, EAX, EAX)), seq(op(SUB, EAX, EAX))));
         assertTrue(AsmSymbolic.equivalent(seq(op(NEG, RAX)),
                 seq(op(MOV, RAX, RAX), op(NEG, RAX))));
+    }
+
+    @Test
+    void directionAndStringOperations() {
+        final var target = new AsmTarget(AsmMode.BITS32, Set.of());
+        assertFalse(AsmSymbolic.equivalent(seq(op(CLD)), seq(op(STD))));
+        assertTrue(AsmSymbolic.equivalent(seq(op(STD), op(CLD)), seq(op(CLD))));
+        for (final var opcode : List.of(LODSB, LODSW, LODSD, SCASD, REP_STOSD))
+            assertEquals(Set.of(Flag.DF), AsmEffects.analyze(op(opcode), target).flagsRead());
+        for (final boolean backward : List.of(false, true)) {
+            final var direction = op(backward ? STD : CLD);
+            assertEquals(Set.of(Flag.DF), AsmEffects.analyze(direction, target).flagsWritten());
+            final var regs = new ArrayList<>(Collections.nCopies(16, 0L));
+            regs.set(ESI.index(), 12L);
+            regs.set(EDI.index(), 12L);
+            regs.set(ECX.index(), 2L);
+            final var input = new AsmEmulator.State(regs, Map.of(), AsmMemoryImage.ZERO.store(12, 4, 99), null);
+            final var start = AsmEmulator.run(new AsmSequence(target, List.of(direction)), input);
+            final int step = backward ? -4 : 4;
+            final var load = AsmEmulator.runString(target, op(LODSD), start, 1).state();
+            assertEquals(99L, load.registers().get(EAX.index()));
+            assertEquals(12L + step, load.registers().get(ESI.index()));
+            final var scan = AsmEmulator.runString(target, op(SCASD), load, 1).state();
+            assertTrue(scan.flags().get(Flag.ZF));
+            assertEquals(backward, scan.flags().get(Flag.DF));
+            assertEquals(12L + step, scan.registers().get(EDI.index()));
+            final var partial = AsmEmulator.runString(target, op(REP_STOSD), scan, 1);
+            assertTrue(partial.inconclusive());
+            assertEquals(1L, partial.state().registers().get(ECX.index()));
+            final var stored = AsmEmulator.runString(target, op(REP_STOSD), scan, 2).state();
+            assertEquals(0L, stored.registers().get(ECX.index()));
+            assertEquals(12L + 3 * step, stored.registers().get(EDI.index()));
+            assertEquals(99, stored.memory().load(12 + step, 4));
+            assertEquals(99, stored.memory().load(12 + 2 * step, 4));
+        }
+        final var empty = new AsmEmulator.State(Collections.nCopies(16, 0L), Map.of(), AsmMemoryImage.UNMAPPED, null);
+        final var zero = AsmEmulator.runString(target, op(REP_STOSD), empty, 0);
+        assertFalse(zero.inconclusive());
+        assertEquals(empty, zero.state());
     }
 
     @Test

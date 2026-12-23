@@ -20,6 +20,7 @@ public final class AsmCli {
                 --output-mode preserve|expanded
                 --goal size|speed|balanced
                 --cpu skylake|zen5
+                --strict                    require whole-program proof before saving changed bytes
                 --relocatable-code          verified local SIZE search, Win32, symbolic entries only
                 --readable-test-words       ordinary stable nonwrapping RAM, no faults or MMIO
                 --volatile-return-flags     no caller observes arithmetic flags on return
@@ -54,6 +55,7 @@ public final class AsmCli {
             Path input = null;
             Path destination = null;
             boolean preview = false;
+            boolean strict = false;
             boolean replace = false;
             boolean relocatable = false;
             boolean readable = false;
@@ -75,6 +77,7 @@ public final class AsmCli {
                     case "--volatile-return-flags" -> volatileFlags = true;
                     case "--x87-depth" -> depth = Integer.parseInt(value(args, option));
                     case "--preview" -> preview = true;
+                    case "--strict" -> strict = true;
                     case "--in-place" -> replace = true;
                     case "-o", "--output" -> {
                         if (destination != null) throw new IllegalArgumentException("Duplicate output");
@@ -118,7 +121,7 @@ public final class AsmCli {
                 throw new IllegalArgumentException("Local contracts require --relocatable-code");
             final var optimizer = new AsmFileOptimizer(new AsmTarget(mode, features), format,
                     new AsmPreprocessorVisitor.Options(definitions, paths), output, goal, cpu,
-                    relocatable ? new AsmLocalSize.Contract(readable, volatileFlags, depth) : null);
+                    relocatable ? new AsmLocalSize.Contract(readable, volatileFlags, depth) : null, strict);
             final AsmFileOptimizer.Report report;
             if (replace)
                 report = preview ? optimizer.previewReplacement(input) : optimizer.replaceOriginal(input);

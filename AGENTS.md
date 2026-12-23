@@ -2,6 +2,8 @@
 
 ## Aktuellt mål
 
+AGM är ett generellt verktyg för att läsa, analysera, optimera och generera x86-assembler. 4klang är ett integrationstest. Programspecifika kontroller som ljudrendering hör hemma i respektive testmiljö.
+
 Bygg ett gemensamt assemblerträd i Java 25 under `org.dru.agm.asm` för x86 i 16-, 32- och 64-bitarsläge. Modellera alla tre lägen från början. Håll processorläge, instruktionstillägg och utdataformat åtskilda.
 
 Trädet ska gå att bygga, validera, optimera och skriva ut som NASM direkt. NASM sköter instruktionskodning och objektfiler.
@@ -377,16 +379,16 @@ Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i m
 
 ### Fas 30 – Korrekthet och robusthet
 
-- [ ] Bevara strängkonstanters bytevärden från respektive källfil genom preprocessing, parsning och återgenerering. Jämför `db 'å'` och efterföljande etikettvärden med NASM för UTF-8 och Windows-1252, även i inkluderade filer.
-- [ ] Inför ett valbart strikt verifieringsläge i fil-API och CLI. Kräv bevisad ekvivalens för att spara ändrad kod. Testa alla tre verifieringsutfall och kontrollera att avvisade ändringar lämnar original och befintlig utfil orörda.
-- [ ] Modellera riktningsflaggan DF för `CLD`, `STD`, `LODSD`, `SCASD` och `REP STOSD`. Testa båda riktningarna, noll iterationer och att aritmetiska instruktioner bevarar DF.
-- [ ] Kontrollera att upprepade optimeringspass på större program når ett stabilt resultat. Rapportera vilket pass som orsakar en cykel eller överskrider iterationsgränsen.
+- [x] Bevara strängkonstanters bytevärden från respektive källfil genom preprocessing, parsning och återgenerering. Jämför `db 'å'` och efterföljande etikettvärden med NASM för UTF-8 och Windows-1252, även i inkluderade filer.
+- [x] Inför ett valbart strikt verifieringsläge i fil-API och CLI. Kräv bevisad ekvivalens för att spara ändrad kod. Testa alla tre verifieringsutfall och kontrollera att avvisade ändringar lämnar original och befintlig utfil orörda.
+- [x] Modellera riktningsflaggan DF för `CLD`, `STD`, `LODSD`, `SCASD` och `REP STOSD`. Testa båda riktningarna, noll iterationer och att aritmetiska instruktioner bevarar DF.
+- [x] Kontrollera att upprepade optimeringspass på större program når ett stabilt resultat. Rapportera vilket pass som orsakar en cykel eller överskrider iterationsgränsen.
 
-### Fas 31 – Automatisk exekvering och ljudverifiering
+### Fas 31 – Exekvering och differentialtestning av x86-program
 
-- [ ] Automatisera assemblering, länkning och ljudrendering enligt [INSTRUCTIONS.md](INSTRUCTIONS.md) i en separat Gradle-uppgift för Windows. Rapportera saknade verktyg och referensfiler tydligt.
-- [ ] Kör original och optimerad 4klang med standarddefinitionerna och med `-DUSE_SECTIONS=1`. Jämför varje variant med sitt eget original och rapportera längd, SHA-256 och första avvikande byte.
-- [ ] Testa att jämförelsen upptäcker ändrade och avkortade ljuddata samt att körfel och tidsgränser rapporteras separat.
+- [ ] Automatisera assemblering, eventuell länkning och körning av fristående testprogram. Välj mellan emulator och direkt körning utifrån processorläge och värdmiljö.
+- [ ] Kör original och optimerad kod med samma indata och starttillstånd. Definiera per testfall vilka register, flaggor, minnesområden, utgångar och fel som ska jämföras.
+- [ ] Testa avsiktliga avvikelser och rapportera första skillnaden. Skilj programfel från fel i testmiljön och överskridna tidsgränser.
 - [ ] Differentialtesta fler optimeringsregler mot assemblerad maskinkod med reproducerbara starttillstånd. Spara avvikande fall som regressionstester enligt fas 22.
 
 ### Fas 32 – Utökad NASM- och x86-kompatibilitet
@@ -408,19 +410,19 @@ Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i m
 - [ ] Sök efter kombinationer av blockordning, gemensamma avslutningar, hjälpfunktioner och instruktionsval över funktionsgränser. Bevara publika ingångar, ABI och observerbara layoutberoenden.
 - [ ] Mät hela modulen med NASM och räkna in hoppavstånd, justeringar, data och extra anropskod. Testa kombinationer där den lokalt minsta kandidaten ger ett större slutresultat.
 - [ ] Inför en reproducerbar sökbudget och behåll det bästa godkända resultatet när budgeten tar slut. Kontrollera att `SIZE` aldrig ökar den uppmätta totalstorleken.
-- [ ] Jämför båda 4klang-varianterna med fas 29 under samma kontrakt. Redovisa kod, initialiserade data, söktid, verifieringsstatus och ljudjämförelse.
+- [ ] Jämför program med olika kontrollflöden, minnesmönster och instruktionsuppsättningar mot sina respektive original. Redovisa kodstorlek, initialiserade data, söktid, verifieringsstatus och observerbara resultat.
 
-### Fas 35 – Komprimeringsmedveten optimering för Crinkler
+### Fas 35 – Storleksoptimering efter länkning och komprimering
 
-- [ ] Inför ett valbart mätsteg för Crinkler separat från NASM-genereringen. Dokumentera verktygsversion, länkflaggor, indata, objektordning och villkor för distribution.
-- [ ] Skapa reproducerbara referensbyggen för båda 4klang-varianterna. Mät variationen mellan upprepade länkningar med samma inställningar.
+- [ ] Inför ett valbart mätsteg för externa länkare och komprimeringsverktyg, exempelvis Crinkler. Håll det separat från NASM-genereringen. Dokumentera verktygsversion, flaggor, indata, objektordning och villkor för distribution.
+- [ ] Skapa reproducerbara referensbyggen för flera testprogram. Mät variationen mellan upprepade länkningar med samma inställningar.
 - [ ] Jämför godkända kandidater efter den länkade och komprimerade filens storlek. Testa fall där större okomprimerad kod ger en mindre slutfil.
-- [ ] Kontrollera körbarhet och ljudresultat för valda byggen. Rapportera storlek före och efter komprimering, länktid och verifieringsstatus per konfiguration.
+- [ ] Kontrollera körbarhet och observerbara resultat enligt testfallen från fas 31. Rapportera storlek före och efter komprimering, länktid och verifieringsstatus per konfiguration.
 
 ### Fas 36 – Prestanda, kontinuerlig integration och distribution
 
 - [ ] Mät körtid och minnesanvändning för inläsning, analys, optimering, verifiering och externa verktyg på små och stora program. Dokumentera testmiljö och referensvärden.
 - [ ] Kör `test` och `nativeTest` i CI med Java 25 och en dokumenterad NASM-version. Redovisa körda, överhoppade och felande tester separat.
-- [ ] Ordna en separat körning för 4klang, ljudrendering och Crinkler där verktyg och lokala referensfiler finns. Håll material med distributionsbegränsningar utanför publika artefakter.
+- [ ] Kör valfria integrationstester separat där externa verktyg och referensfiler finns. Håll material med distributionsbegränsningar utanför publika artefakter.
 - [ ] Lägg till `README.md` med installation, ett körbart CLI-exempel, verifieringslägen och länkar till [INSTRUCTIONS.md](INSTRUCTIONS.md).
 - [ ] Definiera versionshantering och bygg en versionsmärkt distribution. Testa installation, förhandsgranskning och sparning i en ren miljö.
