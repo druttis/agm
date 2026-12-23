@@ -109,7 +109,14 @@ final class AsmRegressionFile {
         final var p = file.data;
         final var target = test.original().target();
         final var input = test.input();
-        p.setProperty("version", "1");
+        p.setProperty("version", test.observations().isPresent() ? "2" : "1");
+        test.observations().ifPresent(o -> {
+            p.setProperty("observe.registers", o.registers().stream().sorted().map(Enum::name).collect(joining(",")));
+            p.setProperty("observe.flags", o.flags().stream().sorted().map(Enum::name).collect(joining(",")));
+            p.setProperty("observe.memory", o.memory().stream().map(r -> r.start() + ":" + r.length()).collect(joining(",")));
+            p.setProperty("observe.exit", Boolean.toString(o.exit()));
+            p.setProperty("observe.fault", Boolean.toString(o.fault()));
+        });
         p.setProperty("mode", target.mode().name());
         p.setProperty("features", target.features().stream().map(Enum::name).sorted().collect(joining(",")));
         p.setProperty("pass", test.pass());
@@ -140,9 +147,37 @@ final class AsmRegressionFile {
         }
     }
 
+    private boolean option(final String key) {
+        return switch (get(key)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("Invalid " + key);
+        };
+    }
+
+    private AsmObservations observations() {
+        final var registers = EnumSet.noneOf(AsmRegister.class);
+        final var flags = EnumSet.noneOf(AsmEffects.Flag.class);
+        final var ranges = new ArrayList<AsmObservations.Range>();
+        if (!get("observe.registers").isEmpty())
+            for (final var name : get("observe.registers").split(",", -1)) registers.add(AsmRegister.valueOf(name));
+        if (!get("observe.flags").isEmpty())
+            for (final var name : get("observe.flags").split(",", -1)) flags.add(AsmEffects.Flag.valueOf(name));
+        if (!get("observe.memory").isEmpty())
+            for (final var range : get("observe.memory").split(",", -1)) {
+                final var pair = range.split(":", -1);
+                if (pair.length != 2) throw new IllegalArgumentException("Invalid memory range");
+                ranges.add(new AsmObservations.Range(Long.parseLong(pair[0]), Long.parseLong(pair[1])));
+            }
+        return new AsmObservations(registers, flags, ranges, option("observe.exit"), option("observe.fault"));
+    }
+
     private AsmRegression read() {
-        if (!get("version").equals("1"))
-            throw new IllegalArgumentException("Unsupported version");
+        final Optional<AsmObservations> observations = switch (get("version")) {
+            case "1" -> Optional.empty();
+            case "2" -> Optional.of(observations());
+            default -> throw new IllegalArgumentException("Unsupported version");
+        };
         final var features = EnumSet.noneOf(AsmFeature.class);
         if (!get("features").isEmpty())
             for (final var name : get("features").split(","))
@@ -165,6 +200,6 @@ final class AsmRegressionFile {
         return new AsmRegression(get("pass"), Long.parseLong(get("seed")),
                 new AsmFlow.Limits(Integer.parseInt(get("steps")), Integer.parseInt(get("paths"))),
                 new AsmEmulator.State(registers, flags, memory, null),
-                readProgram("original", target), readProgram("candidate", target));
+                readProgram("original", target), readProgram("candidate", target), observations);
     }
 }

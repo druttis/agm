@@ -1,5 +1,6 @@
 package org.dru.agm.asm.verification;
 
+import java.io.IOException;
 import java.lang.foreign.*;
 import java.nio.file.*;
 import java.util.*;
@@ -7,7 +8,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 record NativeReference(Path temp) {
-    private static String linker() throws Exception {
+    static String linker() throws IOException {
         if (System.getenv("MSVC_LINK") != null)
             return System.getenv("MSVC_LINK");
         final var root = Path.of(System.getenv("ProgramFiles"), "Microsoft Visual Studio");

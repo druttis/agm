@@ -386,10 +386,10 @@ Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i m
 
 ### Fas 31 – Exekvering och differentialtestning av x86-program
 
-- [ ] Automatisera assemblering, eventuell länkning och körning av fristående testprogram. Välj mellan emulator och direkt körning utifrån processorläge och värdmiljö.
-- [ ] Kör original och optimerad kod med samma indata och starttillstånd. Definiera per testfall vilka register, flaggor, minnesområden, utgångar och fel som ska jämföras.
-- [ ] Testa avsiktliga avvikelser och rapportera första skillnaden. Skilj programfel från fel i testmiljön och överskridna tidsgränser.
-- [ ] Differentialtesta fler optimeringsregler mot assemblerad maskinkod med reproducerbara starttillstånd. Spara avvikande fall som regressionstester enligt fas 22.
+- [x] Automatisera assemblering, eventuell länkning och körning av fristående testprogram. Välj mellan emulator och direkt körning utifrån processorläge och värdmiljö.
+- [x] Kör original och optimerad kod med samma indata och starttillstånd. Definiera per testfall vilka register, flaggor, minnesområden, utgångar och fel som ska jämföras.
+- [x] Testa avsiktliga avvikelser och rapportera första skillnaden. Skilj programfel från fel i testmiljön och överskridna tidsgränser.
+- [x] Differentialtesta fler optimeringsregler mot assemblerad maskinkod med reproducerbara starttillstånd. Spara avvikande fall som regressionstester enligt fas 22.
 
 ### Fas 32 – Utökad NASM- och x86-kompatibilitet
 

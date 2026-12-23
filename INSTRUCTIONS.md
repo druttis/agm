@@ -603,6 +603,28 @@ För äldre källfiler anger du exempelvis `Charset.forName("windows-1252")` som
 
 Den lokala passkedjan i `AsmOptimizer.optimize` söker en stabil punkt i högst 128 varv. Vid en cykel rapporterar ett `IllegalStateException` de upprepade varvgränserna och vilka pass som ändrade trädet under cykeln. Vid gränsen rapporteras de ändrande passen i sista varvet. Den kostnadsstyrda sökningen har en separat sökbudget.
 
+## Exekvering och differentialtestning (fas 31)
+
+`AsmRegression` kör två platta heltalsprogram med samma starttillstånd i emulatorn. Utan särskilt urval jämförs hela det modellerade tillståndet som i fas 22. Ange `AsmObservations` för att välja observerbara delar per testfall. Följande exempel förutsätter ett 32- eller 64-bitarsprogram `original` som stöds av `AsmFlow`.
+
+```java
+final var observations = new AsmObservations(
+        Set.of(AsmRegister.EAX, AsmRegister.AH), Set.of(AsmEffects.Flag.ZF, AsmEffects.Flag.DF),
+        List.of(new AsmObservations.Range(0x1000, 64)), true, true);
+final var test = new AsmRegression("optimize", 17L, new AsmFlow.Limits(1024, 128),
+        AsmEmulator.State.random(17L), original, AsmOptimizer.optimize(original), Optional.of(observations));
+final var replay = test.replay();
+if (replay.complete()) System.out.println(replay.difference());
+```
+
+De två booleska valen styr jämförelse av utgång respektive minnesfel. Första skillnaden rapporteras i ordningen fel, utgång, register, flaggor och minnesbyte. Register och flaggor följer enumordning. Minnesintervallen anges med startadress och positiv längd utan omslag. Adresser jämförs i stigande osignerad ordning. Ett minnesfel ger även utgången `#fault`. En avbruten körning saknar jämförelseresultat. Urvalet följer med vid minimering och lagras i version 2 av regressionsformatet. Fall utan urval använder fortfarande version 1.
+
+Kör enbart dessa tester med `./gradlew.bat test --tests "*AsmDifferentialTest" nativeTest --tests "*AsmDifferentialTest"`. Testhjälpen `ProgramRunner` finns i testkällorna och är avsedd för betrodda, genererade testfall. På Windows x64 assembleras raka 64-bitars registersekvenser med NASM och länkas med MSVC till separata konsolprogram. Ange vid behov `NASM_EXE`, `MSVC_LINK` och `AGM_KERNEL32_LIB` (sökvägen till Windows SDK:s x64-version av kernel32.lib). Varje process får högst 15 sekunder i integrationstesterna.
+
+Testprogrammen laddar samma register och flaggor, sparar utfallet och återställer DF före Windows-anropen. RSP tillhör testprogrammet. Fall som använder stackpekaren, observerar den explicit, läser eller skriver minne, har kontrollflöde eller saknar fullständiga ingångsflaggor körs i emulatorn. Detsamma gäller 16- och 32-bitarsläge och andra värdmiljöer. Då provassembleras båda träden som flat binary och emulatorn kör träden. Den avkodar inte binärfilerna.
+
+Vid direkt körning jämförs maskinkodens båda resultat med varandra och med respektive emulerat resultat. Arkitektoniskt odefinierade flaggor saknar observerbart bitvärde. En avvikelse sparas i `build/regressions/case-<id>.properties` och testet rapporterar jämförelsesteg, pass, frö, första skillnad och fil. Använd `AsmRegression.load(path).replay()` för emulatorn eller `runner.check(AsmRegression.load(path), failures)` i testmiljön för förnyad maskinkodsjämförelse. Processfel, verktygsfel, överskridna gränser och övriga oavgjorda körningar rapporteras separat. Testerna gäller de körda indata och ger inget allmänt ekvivalensbevis.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

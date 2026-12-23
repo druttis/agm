@@ -11,22 +11,37 @@ import java.util.function.UnaryOperator;
 
 /** Reproducible, concrete comparison. Keep the actual input even when a generator seed is known. */
 public record AsmRegression(String pass, long seed, AsmFlow.Limits limits, AsmEmulator.State input,
-                            AsmProgramNode original, AsmProgramNode candidate) {
+                            AsmProgramNode original, AsmProgramNode candidate, Optional<AsmObservations> observations) {
+    public AsmRegression(final String pass, final long seed, final AsmFlow.Limits limits, final AsmEmulator.State input,
+                         final AsmProgramNode original, final AsmProgramNode candidate) {
+        this(pass, seed, limits, input, original, candidate, Optional.empty());
+    }
+
     public AsmRegression {
         Objects.requireNonNull(limits);
         if (pass.isBlank() || input.fault() != null || !original.target().equals(candidate.target()))
             throw new IllegalArgumentException("Invalid regression case");
+        observations.ifPresent(o -> {
+            if (o.registers().stream().anyMatch(r -> !r.availableIn(original.target())))
+                throw new IllegalArgumentException("Unavailable observed register");
+        });
         AsmVerification.flow(original);
         AsmVerification.flow(candidate);
     }
 
     public record Difference(String field, Object before, Object after) {}
-    public record Replay(AsmEmulator.Execution original, AsmEmulator.Execution candidate) {
+    public record Replay(AsmEmulator.Execution original, AsmEmulator.Execution candidate,
+                         Optional<AsmObservations> observations) {
+        public Replay(final AsmEmulator.Execution original, final AsmEmulator.Execution candidate) {
+            this(original, candidate, Optional.empty());
+        }
+
         public boolean complete() { return !original.inconclusive() && !candidate.inconclusive(); }
 
         public Optional<Difference> difference() {
             if (!complete())
                 throw new IllegalStateException("Incomplete replay");
+            if (observations.isPresent()) return observations.get().difference(this);
             final var a = original.state();
             final var b = candidate.state();
             if (!Objects.equals(a.fault(), b.fault()))
@@ -50,7 +65,7 @@ public record AsmRegression(String pass, long seed, AsmFlow.Limits limits, AsmEm
 
     public Replay replay() {
         return new Replay(AsmEmulator.run(AsmVerification.flow(original), input, limits),
-                AsmEmulator.run(AsmVerification.flow(candidate), input, limits));
+                AsmEmulator.run(AsmVerification.flow(candidate), input, limits), observations);
     }
 
     public AsmRegression minimize() {
@@ -62,7 +77,7 @@ public record AsmRegression(String pass, long seed, AsmFlow.Limits limits, AsmEm
         final var expected = replay().difference().orElseThrow(() -> new IllegalStateException("No discrepancy"));
         var current = this;
         if (optimizer != null) {
-            current = new AsmRegression(pass, seed, limits, input, original, optimizer.apply(original));
+            current = new AsmRegression(pass, seed, limits, input, original, optimizer.apply(original), observations);
             if (!current.replay().difference().equals(Optional.of(expected)))
                 throw new IllegalArgumentException("Pass does not reproduce the discrepancy");
         }
@@ -78,7 +93,7 @@ public record AsmRegression(String pass, long seed, AsmFlow.Limits limits, AsmEm
                         continue;
                     final var left = before ? reduced : current.original;
                     final var right = optimizer != null ? optimizer.apply(left) : before ? current.candidate : reduced;
-                    final var trial = new AsmRegression(pass, seed, limits, input, left, right);
+                    final var trial = new AsmRegression(pass, seed, limits, input, left, right, observations);
                     final var result = trial.replay();
                     if (result.complete() && result.difference().equals(Optional.of(expected))) {
                         current = trial;
