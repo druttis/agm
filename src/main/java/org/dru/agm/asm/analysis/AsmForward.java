@@ -62,6 +62,17 @@ final class AsmForward {
     static <T> Result<T> solve(final AsmControlFlow graph, final Set<Integer> roots,
                                final IntFunction<T> initial, final BinaryOperator<T> join,
                                final BiFunction<Integer, T, T> transfer) {
+        return solve(graph, roots, initial, join, transfer, (site, next, out) -> out);
+    }
+
+    interface Edge<T> {
+        /** Null means infeasible for this state. A wider state revisits the edge. */
+        T refine(AsmControlFlow.Site site, int next, T out);
+    }
+
+    static <T> Result<T> solve(final AsmControlFlow graph, final Set<Integer> roots,
+                               final IntFunction<T> initial, final BinaryOperator<T> join,
+                               final BiFunction<Integer, T, T> transfer, final Edge<T> edge) {
         final var before = new HashMap<Integer, T>();
         final var after = new HashMap<Integer, T>();
         final var pending = new ArrayDeque<Integer>();
@@ -79,7 +90,9 @@ final class AsmForward {
                 continue;
             for (final int next : graph.sites().get(i).successors()) {
                 final var old = before.get(next);
-                final var merged = old == null ? out : join.apply(old, out);
+                final var incoming = edge.refine(graph.sites().get(i), next, out);
+                if (incoming == null) continue;
+                final var merged = old == null ? incoming : join.apply(old, incoming);
                 if (!merged.equals(old)) {
                     before.put(next, merged);
                     if (!queued.get(next)) {

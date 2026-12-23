@@ -56,6 +56,34 @@ class AsmFunctionVerifierTest {
     }
 
     @Test
+    void reuseAcrossContractedCalls() {
+        for (final var abi : AsmAbi.values()) {
+            final var r = abi.result();
+            final var sp = abi.stackPointer();
+            final var space = new AsmImmediate(abi == WIN64 ? 40 : 4);
+            final var load = op(MOV, r, new AsmMemory(r.size(), sp, abi.shadowBytes()));
+            final var original = program(abi, fn(MAIN, op(SUB, sp, space), load, call(EXT), load, op(ADD, sp, space), END));
+            final var empty = new AsmSequence(original.target(), List.of());
+            final var contracts = new Contracts(Map.of(EXT, empty), Map.of());
+            final var optimized = AsmOptimizer.optimize(original, true, contracts);
+            assertNotSame(original, optimized);
+            final var verifier = new AsmFunctionVerifier(original, abi);
+            assertEquals(Comparison.MATCH, verifier.differential(optimized, Set.of(), List.of(input(abi)),
+                    contracts, 20, 128).get(MAIN));
+            assertSame(original, AsmOptimizer.optimize(original, true));
+            assertSame(original, AsmOptimizer.optimize(original, false, contracts));
+            for (final var change : List.of(op(INC, AL), op(MOV, new AsmMemory(r.size(), sp, abi.word()), r),
+                    op(SUB, sp, space))) {
+                final var unsafe = new Contracts(Map.of(EXT, new AsmSequence(original.target(), List.of(change))), Map.of());
+                assertSame(original, AsmOptimizer.optimize(original, true, unsafe));
+            }
+            final var below = op(MOV, r, new AsmMemory(r.size(), sp, -abi.word()));
+            final var alias = program(abi, fn(MAIN, below, call(EXT), below, END));
+            assertSame(alias, AsmOptimizer.optimize(alias, true, contracts));
+        }
+    }
+
+    @Test
     void nestedReturnsAndStackArguments() {
         for (final var abi : AsmAbi.values()) {
             final var r = abi.result();

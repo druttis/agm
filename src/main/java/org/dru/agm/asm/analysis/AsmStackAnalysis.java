@@ -117,6 +117,10 @@ public record AsmStackAnalysis(Map<Integer, State> before, Map<Integer, State> a
     }
 
     public static AsmStackAnalysis analyze(final AsmControlFlow graph) {
+        return analyze(graph, Set.of());
+    }
+
+    static AsmStackAnalysis analyze(final AsmControlFlow graph, final Set<Integer> balancedCalls) {
         final var model = switch (graph.program().target().mode()) {
             case BITS16 -> new Model(SP, BP);
             case BITS32 -> new Model(ESP, EBP);
@@ -124,7 +128,8 @@ public record AsmStackAnalysis(Map<Integer, State> before, Map<Integer, State> a
         };
         final var facts = AsmForward.solve(graph,
                 i -> new State(Optional.of(new Offset(i, 0)), Optional.empty()), State::join,
-                (i, state) -> model.transfer(graph.sites().get(i), state));
+                (i, state) -> balancedCalls.contains(i) ? new State(state.stack(), Optional.empty())
+                        : model.transfer(graph.sites().get(i), state));
         final var slots = new HashMap<Integer, Slot>();
         final var implicit = new HashMap<Integer, Slot>();
         facts.before().forEach((i, state) -> {

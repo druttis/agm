@@ -649,6 +649,34 @@ I Java används exempelvis `new AsmInstructionNode(AsmOpcode.LOOPNE, List.of(ref
 
 `AsmCompatibilityTest` jämför NASM:s resultat för original och återgenererad kod utan optimering. För 16-bitars flat binary jämförs alla byte. För Win32 och Win64 jämförs hela COFF-objektet inklusive sektioner, symbolvärden och relokeringar efter nollställning av tidsstämpeln. Båda filerna assembleras med samma filnamn. De större 4klang-fallen använder den separata jämförelsen i fas 28.
 
+## Fördjupad semantisk analys och optimering (fas 33)
+
+`AsmPathFacts.analyze(graph)` ger fakta före och efter varje nåbar instruktion. Arbetslistan i `AsmForward` förfinar utgående fakta separat per gren. Vid en gemensam efterföljare behålls överensstämmande flaggor, jämförelser och adresser. För register bildas det minsta sammanhängande osignerade intervall som täcker de inkommande intervallen. Gränserna är bitmönster i en Java-`long`. Använd `Long.compareUnsigned` för 64-bitarsvärden. En utesluten gren omprövas när ett nytt loopvarv vidgar ingångsvärdena.
+
+Efter `CMP register, konstant` och `TEST register, samma register` förfinas intervall vid likhetsvillkor och osignerade jämförelser. Även JS/JNS, JO/JNO och JP/JNP ger fakta om respektive flagga. Signerade intervall och relationer mellan två olika register ingår inte. Anrop bryter registerfakta. En skrivning till en överlappande registerdel eller relevanta flaggor ogiltigförklarar jämförelsen.
+
+`AsmOptimizer.optimize(program)` kör `AsmRedundancyOptimizer` före de lokala instruktionsreglerna. Passet kan ta bort en upprepad CMP eller TEST på register och konstanter, en upprepad LEA med oförändrade adressregister samt en MOV av en redan känd konstant. Exempelvis kan MOV tas bort i följande sekvens. För att nå MOV måste AX redan vara 7.
+
+```nasm
+    cmp ax, 7
+    jne done
+    mov ax, 7
+done:
+    ret
+```
+
+I 64-bitarsläge behålls motsvarande MOV till EAX eftersom den nollställer övre halvan av RAX. Indirekt kontrollflöde, referenser till kod som data och layoutkänsliga hopp blockerar passet.
+
+### Återanvändning av stackvärden
+
+`AsmOptimizer.optimize(program, true)` aktiverar även `AsmAvailableLoads`. En ESP- eller RSP-relativ MOV-läsning får tas bort när samma register på alla inkommande vägar redan innehåller värdet från en lyckad läsning av samma stackplats med samma bredd. Stackanalysen räknar från ingångens stackpekare. En skrivning som kan överlappa platsen, en okänd lagringsadress eller en ändring av målregistret stoppar återanvändningen. Den första läsningen måste finnas kvar även när den kan ge minnesfel.
+
+Använd bara detta läge för privat, stabilt minne med oförändrade åtkomsträttigheter, utan minnesmappad I/O, samtidiga ändringar eller observerbara läsbiverkningar. För att föra ett värde över ett direkt externt anrop använder du `AsmOptimizer.optimize(program, true, contracts)` med samma `AsmFunctionVerifier.Contracts` som i fas 19. Kontraktet måste korrekt beskriva hela anropet, inklusive register som kan skrivas över. Bara sammanfattningar för samma mål utan minnesåtkomst eller ändring av stackpekaren används. Anropets registereffekter och CALL:s egen lagring av returadressen kontrolleras separat. Okända anrop bryter återanvändningen.
+
+### Kontroll av reglerna
+
+`AsmRedundancyTest` kontrollerar utvalda omskrivningar med Z3 med högst 64 steg och 32 vägar och återspelar fem avsiktligt felaktiga förslag i emulatorn. Looptestet kontrollerar analysens stabila intervall. Det ger inget obegränsat loopbevis. `AsmFunctionVerifierTest` jämför kontrakterade anrop för Win32 cdecl och Win64 med konkreta starttillstånd. `AsmDifferentialTest` jämför upprepade CMP, TEST och LEA med maskinkod på Windows x64 för fröna 17 och 234. Tester av reglerna ersätter inte verifiering av ett enskilt programs omskrivning.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

@@ -4,6 +4,7 @@ import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
 import org.dru.agm.asm.module.AsmSymbol;
 import org.dru.agm.asm.validation.AsmValidationVisitor;
+import org.dru.agm.asm.verification.AsmFunctionVerifier.Contracts;
 import org.dru.agm.asm.verification.AsmSequence;
 import org.dru.agm.asm.verification.AsmSuperoptimizer;
 
@@ -50,9 +51,17 @@ public final class AsmOptimizer {
 
     /** Enable only when SP-relative accesses refer to private, nonvolatile storage. */
     public static AsmProgramNode optimize(final AsmProgramNode program, final boolean privateStack) {
+        return optimize(program, privateStack, Contracts.NONE);
+    }
+
+    /** Explicit external summaries only apply to private stack reuse. */
+    public static AsmProgramNode optimize(final AsmProgramNode program, final boolean privateStack,
+                                          final Contracts contracts) {
+        Objects.requireNonNull(contracts);
         return converge(program, 128, List.of(
                 new Pass("AsmSimdOptimizer", AsmSimdOptimizer::optimize),
                 new Pass("AsmBranchOptimizer", AsmBranchOptimizer::optimize),
+                new Pass("AsmRedundancyOptimizer", p -> AsmRedundancyOptimizer.optimize(p, privateStack, contracts)),
                 new Pass("AsmInstructionOptimizer", p -> AsmInstructionOptimizer.optimize(p, privateStack)),
                 new Pass("AsmPeepholeVisitor", AsmPeepholeVisitor::optimize),
                 new Pass("AsmJumpOptimizationVisitor", AsmJumpOptimizationVisitor::optimize),

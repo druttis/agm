@@ -88,6 +88,10 @@ class AsmDifferentialTest {
         final var overwrite = op(CMP, RDX, RCX);
         final var cases = Map.of(
                 "self-move", program(op(MOV, RAX, RAX), op(INC, RDX)),
+                "repeated-cmp", program(overwrite, op(MOV, R8, R9), overwrite),
+                "repeated-test", program(op(TEST, AX, BX), op(MOV, R8, R9), op(TEST, AX, BX)),
+                "repeated-lea", program(op(LEA, RAX, new AsmMemory(AsmOperandSize.QWORD, RBX, RCX, 4, 8)),
+                        op(INC, RDX), op(LEA, RAX, new AsmMemory(AsmOperandSize.QWORD, RBX, RCX, 4, 8))),
                 "constant-fold", program(op(MOV, RAX, new AsmImmediate(7)), op(ADD, RAX, new AsmImmediate(9)), overwrite),
                 "lea", program(op(MOV, RAX, RBX), op(SUB, RAX, new AsmImmediate(17)), overwrite),
                 "zero", program(op(MOV, EAX, new AsmImmediate(0)), overwrite),

@@ -402,10 +402,12 @@ Fas 32 utökar adressprefix för implicita operander och stödet för LOOP-famil
 
 ### Fas 33 – Fördjupad semantisk analys och optimering
 
-- [ ] Förfina fakta om register, flaggor och värdeintervall längs villkorliga grenar. Testa hur fakta förenas vid loopar och gemensamma efterföljare.
-- [ ] Kombinera aliasanalys, stackplatser och anropskontrakt för att avgöra vilka minnesvärden som kan återanvändas över basblocksgränser.
-- [ ] Använd analysen för att eliminera redundanta beräkningar och minnesläsningar. Testa motfall med delregister, överlappande minne, möjliga fel och okända anropsmål.
-- [ ] Verifiera omskrivningarna med modellerna från fas 16–22 och jämför med maskinkod där stöd finns. Redovisa kvarstående antaganden.
+- [x] Förfina fakta om register, flaggor och värdeintervall längs villkorliga grenar. Testa hur fakta förenas vid loopar och gemensamma efterföljare.
+- [x] Kombinera aliasanalys, stackplatser och anropskontrakt för att avgöra vilka minnesvärden som kan återanvändas över basblocksgränser.
+- [x] Använd analysen för att eliminera redundanta beräkningar och minnesläsningar. Testa motfall med delregister, överlappande minne, möjliga fel och okända anropsmål.
+- [x] Verifiera omskrivningarna med modellerna från fas 16–22 och jämför med maskinkod där stöd finns. Redovisa kvarstående antaganden.
+
+Fas 33 använder `AsmPathFacts`, `AsmAvailableLoads` och `AsmRedundancyOptimizer`. Återanvändning av stackvärden kräver privat stack. Se [INSTRUCTIONS.md](INSTRUCTIONS.md) för anropskontrakt, verifiering och begränsningar.
 
 ### Fas 34 – Global storleksoptimering av hela program
 
