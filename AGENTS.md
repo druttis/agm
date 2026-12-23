@@ -429,8 +429,9 @@ Fas 35 använder `AsmLinkedSize.search` för betrodda program. Sätt `AGM_CRINKL
 
 ### Fas 36 – Prestanda, kontinuerlig integration och distribution
 
-- [ ] Mät körtid och minnesanvändning för inläsning, analys, optimering, verifiering och externa verktyg på små och stora program. Dokumentera testmiljö och referensvärden.
-- [ ] Kör `test` och `nativeTest` i CI med Java 25 och en dokumenterad NASM-version. Redovisa körda, överhoppade och felande tester separat.
-- [ ] Kör valfria integrationstester separat där externa verktyg och referensfiler finns. Håll material med distributionsbegränsningar utanför publika artefakter.
-- [ ] Lägg till `README.md` med installation, ett körbart CLI-exempel, verifieringslägen och länkar till [INSTRUCTIONS.md](INSTRUCTIONS.md).
-- [ ] Definiera versionshantering och bygg en versionsmärkt distribution. Testa installation, förhandsgranskning och sparning i en ren miljö.
+- [x] Mät körtid och minnesanvändning för inläsning, analys, optimering, verifiering och externa verktyg på små och stora program. Dokumentera testmiljö och referensvärden.
+- [x] Konfigurera GitHub Actions med Java 25 och NASM 3.02. Verifiera `test`, `nativeTest` och separat redovisning av körda, överhoppade och felande tester lokalt.
+- [ ] Bekräfta att den första körningen på GitHub Actions klarar tester och installationskontroll samt visar testsammanställningen.
+- [x] Kör valfria integrationstester separat där externa verktyg och referensfiler finns. Håll material med distributionsbegränsningar utanför publika artefakter.
+- [x] Lägg till `README.md` med installation, ett körbart CLI-exempel, verifieringslägen och länkar till [INSTRUCTIONS.md](INSTRUCTIONS.md).
+- [x] Definiera versionshantering och bygg en versionsmärkt distribution. Testa installation, förhandsgranskning och sparning i en ren miljö.

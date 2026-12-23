@@ -521,7 +521,7 @@ Verktyget läser in de kodade resultatbyten med målfilens sökväg och kontroll
 Kör från projektroten med de två lokala referensfilerna i `.local/4klang/`. Katalogen ignoreras av Git. Spara alltid en kopia utanför `build/` innan du kör `clean` eller `installDist`, eftersom Gradle kan ersätta installationskatalogen.
 
 ```powershell
-./gradlew.bat test nativeTest
+./gradlew.bat test nativeTest optionalTest
 ./gradlew.bat installDist
 ./build/install/agm/bin/agm.bat .local/4klang/4klang.asm --features x87,cmov --preview
 ./build/install/agm/bin/agm.bat .local/4klang/4klang.asm --features x87,cmov -D USE_SECTIONS=1 --output-mode expanded -o .local/4klang/standalone.asm
@@ -726,7 +726,7 @@ Originalet och alla bevisade kandidater från fas 34 mäts, även de som förlor
 
 ```powershell
 $env:AGM_CRINKLER = 'C:\tools\crinkler30b\Win64\Crinkler.exe'
-./gradlew.bat nativeTest --tests "*AsmLinkedSizeTest"
+./gradlew.bat optionalTest --tests "*AsmLinkedSizeTest"
 ```
 
 Utan `AGM_CRINKLER` hoppar JUnit över dessa två tester. Välj vid behov `MSVC_LINK`, `NASM_EXE` och `AGM_SDK_X86` (katalogen `um/x86`). Referenskörningen använde Windows x64, NASM 3.02, MSVC LINK 14.52.37032.0, Windows SDK 10.0.26100.0 och Crinkler 3.0b (Win64-värd, Win32-mål). Båda objekten assembleras med `-f win32 -Werror`. Objekt- och biblioteksordningen är `start.obj code.obj kernel32.lib user32.lib` för båda länkarna.
@@ -746,6 +746,40 @@ Startobjektet sätter EAX till 17 och ECX till 3, anropar `_sample` och lämnar 
 MSVC-filen är jämförelsebygget. Crinkler länkar och komprimerar direkt från samma objekt. Verktygsversion, bibliotek och flaggor kan påverka rangordningen.
 
 AGM distribuerar inga externa verktyg eller SDK-filer. Crinkler av Aske Simon Christensen och Rune L. H. Stubbe tillhandahålls separat. Vid vidare distribution gäller paketets `LICENSE.txt`, inklusive krav på korrekt ursprung, märkning av ändrad källkod, bevarad licenstext och diStorms villkor för källkod och binärer. Använd lokalt installerade Microsoft-verktyg och bibliotek enligt deras egna villkor.
+
+## Prestanda, CI och distribution (fas 36)
+
+Kör från projektroten i PowerShell med JDK 25 och NASM 3.02.
+
+```powershell
+./gradlew.bat benchmark
+./scripts/measure-nasm.ps1
+./gradlew.bat test nativeTest distZip --continue
+./scripts/test-summary.ps1
+./scripts/test-distribution.ps1
+```
+
+### Referensvärden
+
+Windows x64, Intel Core i5-14400F, OpenJDK 25.0.2 med högst 1 GiB Java-heap, Z3 TurnKey 4.14.1 och NASM 3.02. `AsmBenchmark` genererar Win32-kod med omväxlande `mov eax,eax` och `add eax,ecx`. Varje storlek körs en gång för uppvärmning och därefter fem gånger. Tabellen visar separata medianer för tid och minne. Råvärden per steg finns i `build/benchmark/java.csv` och `build/benchmark/nasm.csv`.
+
+| Steg | 16 instr., ms | 16 instr., byte | 1 024 instr., ms | 1 024 instr., byte |
+|---|---:|---:|---:|---:|
+| Inläsning, preprocessing och parsning | 3,064 | 226 520 | 14,271 | 13 030 536 |
+| Kontrollflöde och livlighet | 0,421 | 236 784 | 12,538 | 14 874 920 |
+| AsmOptimizer.optimize | 2,265 | 1 156 808 | 45,509 | 68 603 392 |
+| Symbolisk ekvivalenskontroll | 5,613 | 127 312 | 42,052 | 6 862 696 |
+| NASM med processstart och filskrivning | 44,103 | 4 792 320 | 68,733 | 4 825 088 |
+
+Java-raderna mäter allokerade byte på den körande tråden via ThreadMXBean. De omfattar varken andra trådar eller Z3:s egna native-allokeringar. NASM-raden visar högsta observerade residenta minne per process via PeakWorkingSet64 under körning. Stickprov kan missa den sista toppen. Dessa minnesmått ska inte summeras. Optimeringen utför även egna analyser. Tiderna gäller just dessa raka sekvenser och används som referens utan fasta tidsgränser i CI.
+
+### Testmiljöer
+
+GitHub Actions kör `test`, `nativeTest` och `distZip` på Windows med Temurin 25. Arbetsflödet kontrollerar NASM-arkivets SHA-256, testar den uppackade distributionen och sammanställer antal körda, godkända, överhoppade och felande tester från JUnit XML även vid testfel. Se [README.md](README.md) för systemkrav och versionspolicy.
+
+Kör lokala tester separat med `./gradlew.bat optionalTest` följt av `./scripts/test-summary.ps1 -Suites test,nativeTest,optionalTest`. De två 4klang-testerna använder `.local/4klang` och de två Crinkler-testerna använder `AGM_CRINKLER`. Saknade valfria beroenden leder till överhoppade tester när respektive huvudfil eller miljövariabel saknas. Inga sådana filer krävs i CI.
+
+Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Ange `-Archive` om det finns flera versioner i `build/distributions`.
 
 ## Verifiering
 

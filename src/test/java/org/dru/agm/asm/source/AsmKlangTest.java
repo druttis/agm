@@ -118,7 +118,7 @@ class AsmKlangTest {
     }
 
     @Test
-    @Tag("native")
+    @Tag("optional")
     void roundTrip(@TempDir final Path dir) throws Exception {
         Assumptions.assumeTrue(Files.exists(FILES.resolve("4klang.asm")), "Local 4klang files missing");
         final var original = Files.createDirectory(dir.resolve("original"));
@@ -169,7 +169,7 @@ class AsmKlangTest {
     }
 
     @Test
-    @Tag("native")
+    @Tag("optional")
     void localSize(@TempDir final Path dir) throws Exception {
         Assumptions.assumeTrue(Files.exists(FILES.resolve("4klang.asm")), "Local 4klang files missing");
         final var reference = Files.createDirectory(dir.resolve("reference"));

@@ -9,7 +9,19 @@ application {
 }
 
 group = "org.dru"
-version = "1.0-SNAPSHOT"
+version = "1.0.0-rc.1"
+
+distributions {
+    main {
+        contents {
+            from("README.md", "INSTRUCTIONS.md")
+            from("examples") {
+                include("optimize.asm", "include/copies.inc")
+                into("examples")
+            }
+        }
+    }
+}
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(25))
@@ -32,16 +44,36 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.test {
-    useJUnitPlatform { excludeTags("native") }
+    useJUnitPlatform { excludeTags("native", "optional") }
 }
 
 tasks.register<Test>("nativeTest") {
-    inputs.property("crinkler", providers.environmentVariable("AGM_CRINKLER").orElse(""))
-    outputs.upToDateWhen { System.getenv("AGM_CRINKLER") == null }
-    inputs.files(fileTree(".local/4klang") { include("4klang.asm", "4klang.inc") })
     group = "verification"
     description = "Run integration tests that require NASM"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform { includeTags("native") }
+    useJUnitPlatform {
+        includeTags("native")
+        excludeTags("optional")
+    }
+}
+
+tasks.register<Test>("optionalTest") {
+    inputs.property("crinkler", providers.environmentVariable("AGM_CRINKLER").orElse(""))
+    outputs.upToDateWhen { System.getenv("AGM_CRINKLER") == null }
+    inputs.files(fileTree(".local/4klang") { include("4klang.asm", "4klang.inc") })
+    group = "verification"
+    description = "Run local 4klang and Crinkler integration tests"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("optional") }
+}
+
+tasks.register<JavaExec>("benchmark") {
+    group = "verification"
+    description = "Measure the Java pipeline and generate NASM reference inputs"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.dru.agm.asm.AsmBenchmark")
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Xmx1g")
+    args(layout.buildDirectory.dir("benchmark").get().asFile)
 }

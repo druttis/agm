@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@Tag("native")
+@Tag("optional")
 @EnabledIfEnvironmentVariable(named = "AGM_CRINKLER", matches = ".+")
 class AsmLinkedSizeTest {
     @TempDir Path temp;
