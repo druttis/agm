@@ -36,6 +36,8 @@ tasks.test {
 }
 
 tasks.register<Test>("nativeTest") {
+    inputs.property("crinkler", providers.environmentVariable("AGM_CRINKLER").orElse(""))
+    outputs.upToDateWhen { System.getenv("AGM_CRINKLER") == null }
     inputs.files(fileTree(".local/4klang") { include("4klang.asm", "4klang.inc") })
     group = "verification"
     description = "Run integration tests that require NASM"

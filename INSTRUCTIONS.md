@@ -706,6 +706,47 @@ Exempel från en körning av `AsmGlobalSizeTest`. Storlekarna anges i byte och t
 | BIN 16, justerad datasektion | 3 → 3 | 3 | 94 | Ekvivalent, totalen kvar på 7 inklusive utfyllnad |
 | Win64, SSE2 PXOR | 8 → 8 | 0 | 105 | Oavgjort i heltalsmodellen, originalet behölls |
 
+## Storlek efter länkning och komprimering (fas 35)
+
+`AsmLinkedSize.search` är ett valbart Java-API för **betrodda program**. Det startar både externa verktyg och de två byggda programmen med samma rättigheter som Java-processen. Använd en separat arbetskatalog. Varje försök lämnar källtext, objekt, filer och loggar i en ny underkatalog. Vanlig NASM-generering och fas 34 kräver ingen länkare.
+
+```java
+final var tools = AsmLinkedSize.Tools.crinkler(link, crinkler, startup, sdkX86, 3);
+final var report = AsmLinkedSize.search(program, AsmNasmFormat.WIN32, 8,
+        Set.of(), Optional.empty(), tools, Path.of("build/linked"), 35);
+report.measurements().forEach(System.out::println);
+report.executable().ifPresent(System.out::println);
+```
+
+Här är de fyra första argumenten till `crinkler` sökvägar till MSVC LINK, Crinkler, ett eget startobjekt och SDK-katalogen med x86-bibliotek. Talet 35 är förväntad processretur för det första referensfallet nedan. Med `new AsmLinkedSize.Tools(plain, packed, repetitions, timeoutSeconds)` kan man välja två egna kommandon som argumentlistor utan skal. Båda körs i samma försökskatalog. Det första läser `code.obj` och skriver `plain.exe`. Det andra kan länka samma objekt eller komprimera `plain.exe` och ska skriva `packed.exe`. Använd absoluta sökvägar för externa filer. Varje verktyg och testprogram har en egen tidsgräns.
+
+Originalet och alla bevisade kandidater från fas 34 mäts, även de som förlorade i objektstorlek. `objectSearch()` visar objektvalet och bevisen. `selected()` visar slutfilens vinnare. Alla upprepningar måste ge förväntad returkod i båda programmen. Felaktig referens ger tom `executable()`. En kandidat vinner bara om dess största slutfil är mindre än den hittills valda variantens minsta. Resultatet innehåller den minsta faktiskt körda filen för vinnaren. `Run` redovisar filstorlekar, separata verktygstider i ns och MATCH, MISMATCH, TIMEOUT eller TOOL_ERROR. Det observerade resultatet är processreturen. Utdata, filer och andra sidoeffekter ingår inte i denna körkontroll.
+
+### Reproducera Win32-fallen
+
+```powershell
+$env:AGM_CRINKLER = 'C:\tools\crinkler30b\Win64\Crinkler.exe'
+./gradlew.bat nativeTest --tests "*AsmLinkedSizeTest"
+```
+
+Utan `AGM_CRINKLER` hoppar JUnit över dessa två tester. Välj vid behov `MSVC_LINK`, `NASM_EXE` och `AGM_SDK_X86` (katalogen `um/x86`). Referenskörningen använde Windows x64, NASM 3.02, MSVC LINK 14.52.37032.0, Windows SDK 10.0.26100.0 och Crinkler 3.0b (Win64-värd, Win32-mål). Båda objekten assembleras med `-f win32 -Werror`. Objekt- och biblioteksordningen är `start.obj code.obj kernel32.lib user32.lib` för båda länkarna.
+
+- MSVC använder `/nologo /safeseh:no /subsystem:console /entry:start /nodefaultlib /out:plain.exe`.
+- Crinkler använder `/SUBSYSTEM:CONSOLE /ENTRY:start /COMPMODE:INSTANT /HASHTRIES:1 /HASHSIZE:4 /OUT:packed.exe`.
+
+Startobjektet sätter EAX till 17 och ECX till 3, anropar `_sample` och lämnar EAX till ExitProcess. Fas 31:s emulator ger förväntad retur. Första fallet har två publika funktioner med vardera sex `add eax,ecx` och RET. Endast `_sample` körs direkt, båda ingångarna kontrolleras symboliskt. Andra fallet har två sådana additioner med `mov eax,eax` emellan. Budgeten är en kandidat per program. Tre byggen per rad gav noll bytes variation i båda filstorlekarna. Tiderna är medianer i ms för respektive verktyg inklusive processstart.
+
+| Variant | Objektets kod (byte) | MSVC (byte) | Crinkler (byte) | MSVC / Crinkler (ms) | Retur i båda |
+|---|---:|---:|---:|---:|---|
+| Upprepade avslutningar, vald | 26 | 2560 | 468 | 67 / 103 | MATCH 35 |
+| Delat avslut med hopp | 17 | 2560 | 470 | 62 / 98 | MATCH 35 |
+| Registerflytt kvar | 7 | 2560 | 468 | 65 / 103 | MATCH 23 |
+| Registerflytt borttagen, vald | 5 | 2560 | 465 | 81 / 136 | MATCH 23 |
+
+MSVC-filen är jämförelsebygget. Crinkler länkar och komprimerar direkt från samma objekt. Verktygsversion, bibliotek och flaggor kan påverka rangordningen.
+
+AGM distribuerar inga externa verktyg eller SDK-filer. Crinkler av Aske Simon Christensen och Rune L. H. Stubbe tillhandahålls separat. Vid vidare distribution gäller paketets `LICENSE.txt`, inklusive krav på korrekt ursprung, märkning av ändrad källkod, bevarad licenstext och diStorms villkor för källkod och binärer. Använd lokalt installerade Microsoft-verktyg och bibliotek enligt deras egna villkor.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

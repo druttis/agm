@@ -414,16 +414,18 @@ Fas 33 använder `AsmPathFacts`, `AsmAvailableLoads` och `AsmRedundancyOptimizer
 - [x] Sök efter kombinationer av blockordning, gemensamma avslutningar, hjälpfunktioner och instruktionsval över funktionsgränser. Bevara publika ingångar, ABI och observerbara layoutberoenden.
 - [x] Mät hela modulen med NASM och räkna in hoppavstånd, justeringar, data och extra anropskod. Testa kombinationer där den lokalt minsta kandidaten ger ett större slutresultat.
 - [x] Inför en reproducerbar sökbudget och behåll det bästa godkända resultatet när budgeten tar slut. Kontrollera att `SIZE` aldrig ökar den uppmätta totalstorleken.
+- [x] Jämför program med olika kontrollflöden, minnesmönster och instruktionsuppsättningar mot sina respektive original. Redovisa kodstorlek, initialiserade data, söktid, verifieringsstatus och observerbara resultat.
 
 Fas 34 använder `AsmOptimizer.optimizeSize` och `AsmGlobalSize.search` för en flyttbar kodsektion med oförändrade datasektioner. Se [INSTRUCTIONS.md](INSTRUCTIONS.md) för verifieringsvillkor, budget och mätresultat.
-- [ ] Jämför program med olika kontrollflöden, minnesmönster och instruktionsuppsättningar mot sina respektive original. Redovisa kodstorlek, initialiserade data, söktid, verifieringsstatus och observerbara resultat.
 
 ### Fas 35 – Storleksoptimering efter länkning och komprimering
 
-- [ ] Inför ett valbart mätsteg för externa länkare och komprimeringsverktyg, exempelvis Crinkler. Håll det separat från NASM-genereringen. Dokumentera verktygsversion, flaggor, indata, objektordning och villkor för distribution.
-- [ ] Skapa reproducerbara referensbyggen för flera testprogram. Mät variationen mellan upprepade länkningar med samma inställningar.
-- [ ] Jämför godkända kandidater efter den länkade och komprimerade filens storlek. Testa fall där större okomprimerad kod ger en mindre slutfil.
-- [ ] Kontrollera körbarhet och observerbara resultat enligt testfallen från fas 31. Rapportera storlek före och efter komprimering, länktid och verifieringsstatus per konfiguration.
+- [x] Inför ett valbart mätsteg för externa länkare och komprimeringsverktyg, exempelvis Crinkler. Håll det separat från NASM-genereringen. Dokumentera verktygsversion, flaggor, indata, objektordning och villkor för distribution.
+- [x] Skapa reproducerbara referensbyggen för flera testprogram. Mät variationen mellan upprepade länkningar med samma inställningar.
+- [x] Jämför godkända kandidater efter den länkade och komprimerade filens storlek. Testa fall där större okomprimerad kod ger en mindre slutfil.
+- [x] Kontrollera körbarhet och observerbara resultat enligt testfallen från fas 31. Rapportera storlek före och efter komprimering, länktid och verifieringsstatus per konfiguration.
+
+Fas 35 använder `AsmLinkedSize.search` för betrodda program. Sätt `AGM_CRINKLER` för att köra Win32-referenserna med MSVC och Crinkler. Se [INSTRUCTIONS.md](INSTRUCTIONS.md) för verktyg, mätvärden och kontroll av processreturer.
 
 ### Fas 36 – Prestanda, kontinuerlig integration och distribution
 

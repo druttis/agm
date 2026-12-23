@@ -9,6 +9,7 @@ import org.dru.agm.asm.optimization.AsmOptimizer.Pass;
 import org.dru.agm.asm.verification.*;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 
 import static org.dru.agm.asm.verification.AsmSymbolic.Result.*;
 
@@ -33,6 +34,13 @@ public record AsmGlobalSize(AsmProgramNode program, Payload original, Payload se
     public static AsmGlobalSize search(final AsmProgramNode original, final AsmNasmFormat format,
                                        final int budget, final Set<AsmSymbol> additional,
                                        final Optional<AsmAbi> privateFrames) {
+        return search(original, format, budget, additional, privateFrames, (path, program) -> {});
+    }
+
+    static AsmGlobalSize search(final AsmProgramNode original, final AsmNasmFormat format,
+                                final int budget, final Set<AsmSymbol> additional,
+                                final Optional<AsmAbi> privateFrames,
+                                final BiConsumer<String, AsmProgramNode> verified) {
         if (budget < 1) throw new IllegalArgumentException("Expected a positive candidate budget");
         final long start = System.nanoTime();
         final var baseline = AsmInstructionSize.measurePayload(original, format);
@@ -65,6 +73,7 @@ public record AsmGlobalSize(AsmProgramNode program, Payload original, Payload se
                     if (check.result() == EQUIVALENT) {
                         final var state = new State(next, path);
                         queue.add(state);
+                        verified.accept(path, next);
                         if (payload.bytes() < size.bytes()) {
                             best = state;
                             size = payload;
