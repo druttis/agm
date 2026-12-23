@@ -79,14 +79,8 @@ public record AsmLinkedSize(AsmProgramNode program, String selected, Optional<Pa
         Files.createDirectories(output);
         Measurement best = null;
         for (final var entry : candidates.entrySet()) {
-            final var source = AsmNasmWriterVisitor.generate(entry.getValue(), format);
-            final var runs = new ArrayList<Run>();
-            for (int i = 0; i < tools.repetitions(); i++) {
-                final var dir = Files.createTempDirectory(output.toAbsolutePath(), "agm-link-");
-                Files.writeString(dir.resolve("code.asm"), source);
-                runs.add(build(dir, format, tools, expectedExit));
-            }
-            final var measurement = new Measurement(entry.getKey(), payloads.get(entry.getKey()), runs);
+            final var measurement = measure(entry.getKey(), entry.getValue(), payloads.get(entry.getKey()),
+                    format, tools, output, expectedExit);
             measurements.add(measurement);
             if (!measurement.accepted()) {
                 if (best == null) break;
@@ -99,6 +93,19 @@ public record AsmLinkedSize(AsmProgramNode program, String selected, Optional<Pa
         final var smallest = best.runs().stream().min(Comparator.comparingLong(Run::packedBytes)).orElseThrow();
         return new AsmLinkedSize(candidates.get(best.path()), best.path(),
                 Optional.of(smallest.directory().resolve("packed.exe")), search, measurements);
+    }
+
+    static Measurement measure(final String path, final AsmProgramNode program, final long bytes,
+                               final AsmNasmFormat format, final Tools tools, final Path output,
+                               final int expectedExit) throws IOException, InterruptedException {
+        final var source = AsmNasmWriterVisitor.generate(program, format);
+        final var runs = new ArrayList<Run>();
+        for (int i = 0; i < tools.repetitions(); i++) {
+            final var dir = Files.createTempDirectory(output.toAbsolutePath(), "agm-link-");
+            Files.writeString(dir.resolve("code.asm"), source);
+            runs.add(build(dir, format, tools, expectedExit));
+        }
+        return new Measurement(path, bytes, runs);
     }
 
     private static Run build(final Path dir, final AsmNasmFormat format, final Tools tools,

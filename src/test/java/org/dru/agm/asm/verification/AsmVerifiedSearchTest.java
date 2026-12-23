@@ -172,7 +172,9 @@ class AsmVerifiedSearchTest {
         final var input = AsmSequence.from(program(op(MOV, EAX, new AsmImmediate(0)), op(NOT, EAX)));
         final var comparison = AsmSuperoptimizer.compare(input, 256, SKYLAKE, AsmNasmFormat.BIN, LIMITS);
         assertEquals(7, comparison.original().bytes());
-        for (final var goal : AsmOptimizationGoal.values()) {
+        assertEquals(Set.of(AsmOptimizationGoal.SIZE, AsmOptimizationGoal.SPEED, AsmOptimizationGoal.BALANCED),
+                comparison.selected().keySet());
+        for (final var goal : AsmOptimizationGoal.OBJECT_GOALS) {
             final var selected = comparison.selected().get(goal);
             assertEquals(1, selected.code().size());
             assertEquals(List.of(EAX, new AsmImmediate(-1)), selected.code().getFirst().operands());
@@ -188,7 +190,7 @@ class AsmVerifiedSearchTest {
         final var report = AsmSuperoptimizer.compare(input, 16, SKYLAKE, AsmNasmFormat.BIN, LIMITS);
         assertEquals(16, report.enumerated());
         assertTrue(report.candidates().size() >= 2);
-        for (final var goal : AsmOptimizationGoal.values())
+        for (final var goal : AsmOptimizationGoal.OBJECT_GOALS)
             assertTrue(report.selected().get(goal).code().isEmpty());
         for (final var row : report.candidates()) {
             assertEquals(PROVED, row.verification().verdict());

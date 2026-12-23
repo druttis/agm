@@ -41,9 +41,18 @@ public record AsmGlobalSize(AsmProgramNode program, Payload original, Payload se
                                 final int budget, final Set<AsmSymbol> additional,
                                 final Optional<AsmAbi> privateFrames,
                                 final BiConsumer<String, AsmProgramNode> verified) {
+        return search(original, format, budget, additional, privateFrames, verified, Optional.empty(),
+                (path, program) -> AsmInstructionSize.measurePayload(program, format));
+    }
+
+    static AsmGlobalSize search(final AsmProgramNode original, final AsmNasmFormat format,
+                                final int budget, final Set<AsmSymbol> additional,
+                                final Optional<AsmAbi> privateFrames, final BiConsumer<String, AsmProgramNode> verified,
+                                final Optional<AsmMovableData> compression,
+                                final java.util.function.BiFunction<String, AsmProgramNode, Payload> measure) {
         if (budget < 1) throw new IllegalArgumentException("Expected a positive candidate budget");
         final long start = System.nanoTime();
-        final var baseline = AsmInstructionSize.measurePayload(original, format);
+        final var baseline = measure.apply("original", original);
         final var trials = new ArrayList<Trial>();
         final var restriction = AsmModuleCheck.restriction(original);
         if (restriction.isPresent())
@@ -60,15 +69,23 @@ public record AsmGlobalSize(AsmProgramNode program, Payload original, Payload se
         search:
         while (!queue.isEmpty()) {
             final var parent = queue.remove();
-            for (final var pass : passes(parent.program(), entries, privateFrames.isPresent())) {
+            final var choices = passes(parent.program(), entries, privateFrames.isPresent());
+            compression.ifPresent(layout -> {
+                layout.addPasses(choices);
+                choices.addAll(AsmCompressionPasses.passes(parent.program()));
+            });
+            for (final var pass : choices) {
                 final var path = parent.path() + "/" + pass.name();
                 Optional<Payload> measured = Optional.empty();
                 try {
                     final var next = pass.transform().apply(parent.program());
                     if (next == parent.program() || !seen.add(AsmNasmWriterVisitor.generate(next, format))) continue;
-                    final var payload = AsmInstructionSize.measurePayload(next, format);
+                    final var payload = measure.apply(path, next);
                     measured = Optional.of(payload);
-                    final var check = AsmModuleCheck.compare(original, next, entries, privateFrames);
+                    final var canonical = compression.map(layout -> layout.canonical(next)).orElse(next);
+                    final var proof = AsmModuleCheck.compare(original, canonical, entries, privateFrames);
+                    final var check = next == canonical ? proof : new AsmModuleCheck(proof.result(),
+                            proof.observations() + ", independent aligned data under caller contract");
                     trials.add(new Trial(path, measured, check));
                     if (check.result() == EQUIVALENT) {
                         final var state = new State(next, path);

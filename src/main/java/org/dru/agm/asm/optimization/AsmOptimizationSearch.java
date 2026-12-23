@@ -80,6 +80,7 @@ public record AsmOptimizationSearch(AsmProgramNode program, Cost original, Cost 
                                               final AsmProcessor cpu, final AsmNasmFormat format,
                                               final int maxRounds, final AsmFlow.Limits limits,
                                               final List<Trial> trials) {
+        goal.requireObjectGoal();
         if (maxRounds < 1)
             throw new IllegalArgumentException("Expected a positive round limit");
         final var cache = new HashMap<String, Cost>();

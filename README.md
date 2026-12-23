@@ -34,7 +34,9 @@ nasm -f win32 result.asm -o result.obj
 - `COUNTEREXAMPLE` blockerar sparning.
 - `INCONCLUSIVE` innebär att ett bevis saknas. Standardläget kan spara resultatet. `--strict` kräver bevis för ändrade byte.
 
-AGM stöder ett urval av NASM-syntax och x86-instruktioner. Verifieringsmodellerna täcker en delmängd. Läs [INSTRUCTIONS.md](INSTRUCTIONS.md) om instruktioner, verifieringsgränser, Java-API, CLI och mätningar. Fas 35:s externa länkning är valbar via Java-API:t och kör endast program som du själv bedömer som betrodda.
+AGM stöder ett urval av NASM-syntax och x86-instruktioner. Verifieringsmodellerna täcker en delmängd. Läs [INSTRUCTIONS.md](INSTRUCTIONS.md) om instruktioner, verifieringsgränser, Java-API, CLI och mätningar.
+
+Med `AsmCompressedSize.search` och `AsmOptimizationGoal.COMPRESSED_SIZE` kan Java-API:t rangordna kodvarianter och provkomprimera de mest lovande med exempelvis Crinkler. Använd bara betrodda program. Sökningen kör både den vanliga och den komprimerade filen. Se fas 35–37 i [INSTRUCTIONS.md](INSTRUCTIONS.md) för verktyg, budgetar och jämförelser.
 
 ## Utveckling och versioner
 

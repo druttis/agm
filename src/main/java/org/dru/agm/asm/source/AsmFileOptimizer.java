@@ -31,6 +31,7 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
     }
 
     public AsmFileOptimizer {
+        goal.requireObjectGoal();
         if (localSize != null && (goal != AsmOptimizationGoal.SIZE || format != AsmNasmFormat.WIN32
                 || target.mode() != AsmMode.BITS32))
             throw new IllegalArgumentException("Local size proofs require --goal size and 32-bit Win32");

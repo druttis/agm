@@ -116,13 +116,31 @@ public record AsmInstructionSize(long bytes, List<Integer> lengths) {
         return format == AsmNasmFormat.BIN ? Files.size(path) : coff(path).bytes();
     }
 
+    /** Measure and model exactly the same COFF object, excluding headers, symbols and BSS. */
+    record Modeled(Payload payload, double bits) {}
+
+    static Modeled modeled(final AsmProgramNode program, final AsmNasmFormat format) {
+        if (format == AsmNasmFormat.BIN) throw new IllegalArgumentException("Expected COFF");
+        return assemble(AsmNasmWriterVisitor.generate(program, format), format, (path, listing, map) -> {
+            final var bytes = new ByteArrayOutputStream();
+            final var payload = coff(path, bytes);
+            return new Modeled(payload, AsmCompressionModel.bits(bytes.toByteArray()));
+        });
+    }
+
     public static Payload coff(final Path path) throws IOException {
+        return coff(path, null);
+    }
+
+    private static Payload coff(final Path path, final ByteArrayOutputStream bytes) throws IOException {
         final var object = ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
         long code = 0;
         long data = 0;
         for (int i = 0; i < Short.toUnsignedInt(object.getShort(2)); i++) {
             final int header = 20 + i * 40;
-            if (object.getInt(header + 20) == 0) continue;
+            final int offset = object.getInt(header + 20);
+            if (offset == 0) continue;
+            if (bytes != null) bytes.write(object.array(), offset, object.getInt(header + 16));
             final long size = Integer.toUnsignedLong(object.getInt(header + 16));
             if ((object.getInt(header + 36) & 0x20) != 0) code += size;
             else data += size;

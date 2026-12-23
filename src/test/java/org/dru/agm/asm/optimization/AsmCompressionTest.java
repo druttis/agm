@@ -1,0 +1,150 @@
+package org.dru.agm.asm.optimization;
+
+import org.dru.agm.asm.ast.*;
+import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.source.*;
+import org.dru.agm.asm.source.AsmNasmParser.FunctionRange;
+import org.dru.agm.asm.verification.*;
+import org.dru.agm.asm.x86.*;
+import org.junit.jupiter.api.*;
+
+import java.nio.file.Path;
+import java.util.*;
+
+import static org.dru.agm.asm.verification.AsmSymbolic.Result.*;
+import static org.dru.agm.asm.x86.AsmMode.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AsmCompressionTest {
+    private static AsmProgramNode parse(final AsmMode mode, final String text, final FunctionRange... ranges) {
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("case.asm"), text));
+        return AsmNasmParser.parse(input, new AsmTarget(mode, Set.of()), List.of(ranges)).program();
+    }
+
+    private static AsmProgramNode apply(final AsmProgramNode program, final String name) {
+        return AsmCompressionPasses.passes(program).stream().filter(p -> p.name().equalsIgnoreCase(name))
+                .findFirst().orElseThrow().transform().apply(program);
+    }
+
+    private static AsmSymbolic.Result check(final AsmProgramNode program, final String name) {
+        final var next = apply(program, name);
+        assertNotSame(program, next);
+        return AsmModuleCheck.compare(program, next, Set.of(), Optional.empty()).result();
+    }
+
+    @Test
+    void registerAndSibChangesNeedIdenticalLiveOutputs() {
+        final var p = parse(BITS32, "mov ecx,2\nmov edx,4\nlea eax,[ecx+edx*4+8]\nmov ecx,0\nmov edx,0\nret\n");
+        assertEquals(EQUIVALENT, check(p, "swap-ECX-EDX"));
+        assertEquals(DIFFERENT, check(parse(BITS32, "mov ecx,2\nmov al,cl\nret\n"), "swap-ECX-EDX"));
+        assertEquals(DIFFERENT, check(parse(BITS32, "mov ecx,2\nadd eax,ecx\nret\n"), "swap-ECX-EDX"));
+    }
+
+    @Test
+    void abiAndPrivateFramesControlSwapsAndInlining() {
+        final var single = parse(BITS32, "global fn\nfn: mov ecx,17\nret\n", new FunctionRange("fn", null));
+        final var abi = Optional.of(AsmAbi.WIN32_CDECL);
+        assertEquals(EQUIVALENT, AsmModuleCheck.compare(single, apply(single, "swap-ECX-EDX"), Set.of(), abi).result());
+        assertNotEquals(EQUIVALENT, AsmModuleCheck.compare(single, apply(single, "swap-ECX-EBX"), Set.of(), abi).result());
+        final var caller = parse(BITS32, "global fn\nfn: call leaf\nret\nleaf: mov eax,7\nret\n",
+                new FunctionRange("fn", "leaf"), new FunctionRange("leaf", null));
+        final var inline = AsmOptimizer.optimizeFunctions(caller, Set.of());
+        assertEquals(EQUIVALENT, AsmModuleCheck.compare(caller, inline, Set.of(), abi).result());
+        assertEquals(DIFFERENT, AsmModuleCheck.compare(caller, inline,
+                Set.of(caller.symbols().symbols().get("leaf")), abi).result());
+    }
+
+    @Test
+    void testAndOrDifferOnUpperHalfInLongMode() {
+        assertEquals(EQUIVALENT, check(parse(BITS32, "test eax,eax\nret\n"), "forms"));
+        assertEquals(DIFFERENT, check(parse(BITS64, "test eax,eax\nret\n"), "forms"));
+        assertEquals(EQUIVALENT, check(parse(BITS16, "or ax,ax\nret\n"), "forms"));
+    }
+
+    @Test
+    void synthesizeOnesOnlyWhenFlagsAreOverwritten() {
+        assertEquals(EQUIVALENT, check(parse(BITS64, "mov rax,-1\ntest rdx,rdx\nret\n"), "ones"));
+        assertNotEquals(EQUIVALENT, check(parse(BITS64, "mov rax,-1\nret\n"), "ones"));
+        final var narrow = parse(BITS64, "mov rax,4294967295\nret\n");
+        assertSame(narrow, apply(narrow, "ones"));
+    }
+
+    @Test
+    void reuseRequiresMatchingWidthAndValue() {
+        assertEquals(EQUIVALENT, check(parse(BITS64, "mov rax,-1\nmov rdx,-1\nret\n"), "constants"));
+        final var widths = parse(BITS64, "mov eax,-1\nmov rdx,-1\nret\n");
+        assertSame(widths, apply(widths, "constants"));
+        final var values = parse(BITS64, "mov rax,-1\nmov rdx,4294967295\nret\n");
+        assertSame(values, apply(values, "constants"));
+    }
+
+    @Test
+    void repeatOnlyClosedInstructionBodies() {
+        final var first = new FunctionRange("first", "second");
+        final var second = new FunctionRange("second", null);
+        final var p = parse(BITS32, "first: jmp second\nsecond: add eax,1\nret\n", first, second);
+        assertEquals(EQUIVALENT, check(p, "repeat"));
+        final var loop = parse(BITS32, "first: jmp second\nsecond: jmp first\n", first, second);
+        assertSame(loop, apply(loop, "repeat"));
+    }
+
+    @Test
+    void clusterPreservesEntriesAndFallThrough() {
+        final var prefix = "global first,second,third\nfirst: jmp third\nsecond: mov eax,2\n";
+        final var suffix = "third: add eax,4\nret\n";
+        assertEquals(EQUIVALENT, check(parse(BITS32, prefix + "ret\n" + suffix), "cluster"));
+        final var fall = parse(BITS32, prefix + suffix);
+        assertSame(fall, apply(fall, "cluster"));
+        final var ranges = new FunctionRange[]{new FunctionRange("first", "second"),
+                new FunctionRange("second", "third"), new FunctionRange("third", null)};
+        assertEquals(EQUIVALENT, check(parse(BITS32, prefix + "ret\n" + suffix, ranges), "cluster"));
+        final var open = parse(BITS32, prefix + suffix, ranges);
+        assertSame(open, apply(open, "cluster"));
+    }
+
+    @Test
+    void onlyIndependentWholeAlignedObjectsCanMove() {
+        final var source = "section .text\nret\nsection .data data align=4\nfoo: dd 3\nbar: dd 1\n";
+        final var p = parse(BITS32, source);
+        final var symbols = Set.copyOf(p.symbols().symbols().values());
+        final var passes = new ArrayList<AsmOptimizer.Pass>();
+        new AsmMovableData(p, Set.of()).addPasses(passes);
+        new AsmMovableData(parse(BITS32, source.replace("dd 3", "db 3")), symbols).addPasses(passes);
+        new AsmMovableData(parse(BITS32, source.replace("dd 3", "dd bar")), symbols).addPasses(passes);
+        assertTrue(passes.isEmpty());
+        final var layout = new AsmMovableData(p, symbols);
+        layout.addPasses(passes);
+        assertEquals(3, passes.size());
+        for (final var pass : passes) {
+            final var next = pass.transform().apply(p);
+            assertEquals(p.sections(), layout.canonical(next).sections());
+            assertEquals(p.sections().getLast().section().flags(), next.sections().getLast().section().flags());
+            assertEquals(4, next.sections().getLast().section().alignment());
+        }
+        assertTrue(AsmModuleCheck.restriction(parse(BITS32, source.replace("ret", "jmp eax"))).isPresent());
+        assertTrue(AsmModuleCheck.restriction(parse(BITS32, source.replace("ret", "mov eax,foo\nret"))).isPresent());
+    }
+
+    @Test
+    void ranksThousandsAndAccountsForLocalOrder() {
+        final var random = new Random(37);
+        final var data = new byte[256];
+        final var scores = new ArrayList<Double>();
+        for (int i = 0; i < 4096; i++) {
+            random.nextBytes(data);
+            scores.add(AsmCompressionModel.bits(data));
+        }
+        scores.sort(Double::compare);
+        for (int i = 0; i < data.length; i++) data[i] = (byte) (i % 8);
+        final var regular = AsmCompressionModel.bits(data);
+        assertTrue(regular < scores.getFirst());
+        for (int i = 0; i < data.length; i++) {
+            final int index = random.nextInt(data.length);
+            final byte value = data[index];
+            data[index] = data[i];
+            data[i] = value;
+        }
+        assertTrue(regular < AsmCompressionModel.bits(data));
+        assertThrows(IllegalArgumentException.class, () -> AsmOptimizationGoal.COMPRESSED_SIZE.score(1, 1));
+    }
+}

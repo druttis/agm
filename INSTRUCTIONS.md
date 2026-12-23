@@ -729,7 +729,7 @@ $env:AGM_CRINKLER = 'C:\tools\crinkler30b\Win64\Crinkler.exe'
 ./gradlew.bat optionalTest --tests "*AsmLinkedSizeTest"
 ```
 
-Utan `AGM_CRINKLER` hoppar JUnit över dessa två tester. Välj vid behov `MSVC_LINK`, `NASM_EXE` och `AGM_SDK_X86` (katalogen `um/x86`). Referenskörningen använde Windows x64, NASM 3.02, MSVC LINK 14.52.37032.0, Windows SDK 10.0.26100.0 och Crinkler 3.0b (Win64-värd, Win32-mål). Båda objekten assembleras med `-f win32 -Werror`. Objekt- och biblioteksordningen är `start.obj code.obj kernel32.lib user32.lib` för båda länkarna.
+Utan `AGM_CRINKLER` hoppar JUnit över Crinkler-testerna i fas 35 och 37. Välj vid behov `MSVC_LINK`, `NASM_EXE` och `AGM_SDK_X86` (katalogen `um/x86`). Referenskörningen använde Windows x64, NASM 3.02, MSVC LINK 14.52.37032.0, Windows SDK 10.0.26100.0 och Crinkler 3.0b (Win64-värd, Win32-mål). Båda objekten assembleras med `-f win32 -Werror`. Objekt- och biblioteksordningen är `start.obj code.obj kernel32.lib user32.lib` för båda länkarna.
 
 - MSVC använder `/nologo /safeseh:no /subsystem:console /entry:start /nodefaultlib /out:plain.exe`.
 - Crinkler använder `/SUBSYSTEM:CONSOLE /ENTRY:start /COMPMODE:INSTANT /HASHTRIES:1 /HASHSIZE:4 /OUT:packed.exe`.
@@ -777,9 +777,59 @@ Java-raderna mäter allokerade byte på den körande tråden via ThreadMXBean. D
 
 GitHub Actions kör `test`, `nativeTest` och `distZip` på Windows med Temurin 25. Arbetsflödet kontrollerar NASM-arkivets SHA-256, testar den uppackade distributionen och sammanställer antal körda, godkända, överhoppade och felande tester från JUnit XML även vid testfel. Se [README.md](README.md) för systemkrav och versionspolicy.
 
-Kör lokala tester separat med `./gradlew.bat optionalTest` följt av `./scripts/test-summary.ps1 -Suites test,nativeTest,optionalTest`. De två 4klang-testerna använder `.local/4klang` och de två Crinkler-testerna använder `AGM_CRINKLER`. Saknade valfria beroenden leder till överhoppade tester när respektive huvudfil eller miljövariabel saknas. Inga sådana filer krävs i CI.
+Kör lokala tester separat med `./gradlew.bat optionalTest` följt av `./scripts/test-summary.ps1 -Suites test,nativeTest,optionalTest`. De två 4klang-testerna använder `.local/4klang` och Crinkler-testerna använder `AGM_CRINKLER`. Saknade valfria beroenden leder till överhoppade tester när respektive huvudfil eller miljövariabel saknas. Inga sådana filer krävs i CI.
 
 Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Ange `-Archive` om det finns flera versioner i `build/distributions`.
+
+## Komprimeringsmedveten sökning (fas 37)
+
+Välj `AsmOptimizationGoal.COMPRESSED_SIZE` via Java-API:t för **betrodda testprogram**. Anropet kör externa verktyg och de byggda programmen med samma rättigheter som Java-processen. Använd verktyg, startobjekt och förväntad processretur från fas 35. CLI:t och sökningar som bara har objektstorlek och cykler saknar den information som krävs och avvisar detta mål.
+
+```java
+final var tools = AsmLinkedSize.Tools.crinkler(link, crinkler, startup, sdkX86, 3);
+final var options = new AsmCompressedSize.Options(32, 12);
+final var report = AsmCompressedSize.search(program, AsmNasmFormat.WIN32,
+        AsmOptimizationGoal.COMPRESSED_SIZE, options, tools, Path.of("build/packed"), 35);
+System.out.println(report.summary());
+report.linked().executable().ifPresent(System.out::println);
+```
+
+Här får fas 34 pröva 32 kandidater utöver originalet. Varje mätserie kräver tre byggen. Tolv byggen räcker till originalet och högst tre alternativ. Ofullständiga serier startas aldrig. Budgeten räknar byggförsök, inklusive misslyckanden. Varje försök omfattar normalt NASM, två länkningar och två programkörningar. NASM och Z3 under urvalet ingår i kandidatbudgeten. Samma startordning och fasta budgetar ger samma urval vid identiska mätningar och verifieringsutfall.
+
+### Urval och kontroll
+
+1. AGM assemblerar varje ny variant och läser initialiserade byte i COFF-sektionernas ordning. `AsmCompressionModel.bits` uppskattar bitkostnaden med ett adaptivt histogram och en tabell med 4 096 platser som förutsäger nästa byte från de två föregående. Upprepade sammanhang får lägre kostnad om förutsägelsen stämmer. Modellen ser objektets relokeringsplatser före länkning. Den känner varken de slutliga adresserna, startobjektet eller komprimerarens egna tabeller.
+2. Bara kandidater som klarar fas 34:s kontroll mot originalet går vidare. `ranking()` visar originalet först, sedan kandidaterna i stigande uppskattad kostnad. Större objekt kan gå vidare. `linked().objectSearch().trials()` innehåller även underkända och oavgjorda försök.
+3. Fas 35 mäter de valda alternativen. Båda körbara filerna måste ge förväntad processretur vid varje upprepning. En ny variant måste i sämsta uppmätta fall vara mindre än den hittills valda variantens bästa mätning. Lika storlek behåller föregående val. Underkänd referens lämnar `executable()` tom. `linked().program()` ger valt träd och `linked().selected()` visar även eventuell ändring av objektordningen.
+4. Använd samma anrop med `SIZE` för jämförelsen. Då används fas 34:s vanliga kandidatregler och vinnaren väljs efter objektets kod och initialiserade data bland godkända mätningar. För samtliga mål redovisas filstorlekar i byte och tider i ns. `agreement()` ger andelen rätt rangordnade par bland uppmätta godkända varianter med normal objektordning. Par med lika uppskattning eller lika uppmätt maximal storlek utgår. Ett tomt resultat betyder att inga par gick att jämföra.
+
+### Omfattning och antaganden
+
+- Kandidaterna omfattar byten mellan de fyra klassiska heltalsregistren i lägets naturliga bredd, inklusive bas och index i minnesoperander. Delregister och implicita effekter ingår i verifieringen. Andra regler växlar mellan TEST och OR på samma register, kopierar lika breda konstanta värden mellan register vid intilliggande MOV och prövar OR med −1 när flaggeffekterna tillåter det.
+- Förutom fas 34:s pass prövas kopiering av en hoppmålsfunktion med högst 16 instruktioner och avslutande RET. Hela funktioner eller etikettavgränsade block med RET eller JMP sorteras efter instruktions- och operandföljd. Första enheten ligger kvar vid denna sortering. Bedömningen av faktiska byte sker efter NASM.
+- Den fullständiga konstruktorn är `Options(candidates, maxRuns, additional, privateFrames, movable, reorderObjects)`. Ange extra ingångar och privata ABI-ramar enligt fas 34. Standardvärdena för de två sista parametrarna är tom mängd och `false`.
+- `movable` är ett löfte om att alla angivna dataobjekt används oberoende via sina symboler, även i annan kod. Inga numeriska adresser, inbördes avstånd, sektionsnamn eller dold extra justering får vara observerbara. Endast den första kvalificerade datasektionen bearbetas. Den måste ha explicit justering och en följd av minst två par med etikett och rådata utan relokeringar. Varje etikett måste vara godkänd och varje objekt uppta en multipel av justeringen. AGM prövar bytevis sortering i båda riktningar och en delning i två sektioner med samma rättigheter och justering. Verifieraren återför enbart de exakt konstruerade permutationerna av oförändrade etikett- och datanoder till ursprungsordningen för kodbeviset. Det externa löftet bevisas inte av Z3.
+- `reorderObjects` kräver att indataobjektens ordning får bytas utan ändrad symbolupplösning eller andra observerbara effekter. AGM kan byta plats på ett föregående startobjekt och `code.obj` i båda kommandona. Kända layoutberoenden och indirekta överföringar blockerar omordningen. Använd samma objektordning vid reproduktion av en vald fil med suffixet `/reordered`.
+
+### Resultat med Crinkler 3.0b
+
+Kör `./gradlew.bat test --tests "*AsmCompressionTest" optionalTest --tests "*AsmLinkedSizeTest"` med miljön från fas 35. I jämförelsen nedan används en upprepning per variant. Tabellen visar en lokal körning. Byggantalet inkluderar originalet. Objektstorleken räknar kod och initialiserade data i AGM-modulen. Modellkostnaden gäller samma byte. Slutfilen inkluderar startobjekt och importkod.
+
+| Program | Mål | Modell (bit) | Objekt (byte) | Slutfil (byte) | Sökning (s) | Byggen | Retur |
+|---|---|---:|---:|---:|---:|---:|---|
+| Två avslutningar | Original | 60,51 | 26 | 468 | – | – | MATCH 35 |
+| Två avslutningar | SIZE | 69,26 | 17 | 470 | 0,91 | 2 | MATCH 35 |
+| Två avslutningar | COMPRESSED_SIZE | 60,51 | 26 | 468 | 0,99 | 2 | MATCH 35 |
+| Registerflytt | Original | 52,55 | 7 | 468 | – | – | MATCH 23 |
+| Registerflytt | SIZE | 36,09 | 5 | 465 | 0,96 | 2 | MATCH 23 |
+| Registerflytt | COMPRESSED_SIZE | 36,09 | 5 | 465 | 0,93 | 2 | MATCH 23 |
+| Hopp och konstanter | Original | 151,71 | 23 | 477 | – | – | MATCH 10 |
+| Hopp och konstanter | SIZE | 133,72 | 21 | 475 | 1,32 | 2 | MATCH 10 |
+| Hopp och konstanter | COMPRESSED_SIZE | 133,72 | 21 | 475 | 2,70 | 4 | MATCH 10 |
+
+Samtliga valda omskrivningar var EQUIVALENT i modulmodellen. Båda körbara filerna gav förväntad retur för varje prov. Kostnadsmodellen rangordnade det enda jämförbara paret rätt i vart och ett av de två första programmen. I hoppfallet blev tre av fyra jämförbara par rätt. Den lägsta uppskattningen (127,26 bit) gav 476 byte. Blockomordningen vann med 475 byte. Detta lilla urval räcker inte för att förutsäga träffsäkerheten i andra projekt. Ett separat test beräknar och sorterar kostnader för 4 096 reproducerbara byteföljder utan att starta externa verktyg.
+
+Layoutfallet använder två externa symbolreferenser från startobjektet till 4-bytejusterade heltal i AGM-modulen. Startobjektet beräknar 17 + 9 − 2. Alla sex kombinationer av tre datalayouter och två objektordningar gav MATCH 24, både med standardinställningarna och med Crinklers egen omordning via `/ORDERTRIES:4`. Objektets 9 byte fick samma uppskattning på 55,19 bit i alla fall. Slutfilen blev 474 byte med originalordning eller delad datasektion och 475 byte med sorterade data i samma sektion. Ingen ändring vann. Ett negativt test blockerar omordning när själva programmet läser en kodadress.
 
 ## Verifiering
 

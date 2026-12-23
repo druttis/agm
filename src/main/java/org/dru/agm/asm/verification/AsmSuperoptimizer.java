@@ -117,7 +117,7 @@ public final class AsmSuperoptimizer {
                         + " " + row.verification.summary());
             }
             final var sequences = candidates.stream().map(Candidate::sequence).toList();
-            for (final var goal : AsmOptimizationGoal.values()) {
+            for (final var goal : AsmOptimizationGoal.OBJECT_GOALS) {
                 final var index = sequences.indexOf(selected.get(goal));
                 text.add(goal + " " + (index < 0 ? "original" : "candidate " + index));
             }
@@ -139,7 +139,7 @@ public final class AsmSuperoptimizer {
         });
         final var baseline = Cost.measure(original, cpu, format);
         final var selected = new EnumMap<AsmOptimizationGoal, AsmSequence>(AsmOptimizationGoal.class);
-        for (final var goal : AsmOptimizationGoal.values()) {
+        for (final var goal : AsmOptimizationGoal.OBJECT_GOALS) {
             var best = baseline;
             selected.put(goal, input);
             for (final var candidate : candidates) {

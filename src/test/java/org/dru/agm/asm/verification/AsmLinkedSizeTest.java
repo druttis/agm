@@ -1,7 +1,7 @@
 package org.dru.agm.asm.verification;
 
 import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
-import org.dru.agm.asm.optimization.AsmLinkedSize;
+import org.dru.agm.asm.optimization.*;
 import org.dru.agm.asm.source.*;
 import org.dru.agm.asm.source.AsmNasmParser.FunctionRange;
 import org.dru.agm.asm.x86.*;
@@ -31,7 +31,7 @@ class AsmLinkedSizeTest {
         }
     }
 
-    private AsmLinkedSize measure(final String body, final boolean shared, final int expected) throws Exception {
+    private AsmLinkedSize.Tools tools(final String extra, final int repetitions) throws Exception {
         Files.writeString(temp.resolve("start.asm"), """
                 global _start
                 extern _ExitProcess@4
@@ -41,9 +41,10 @@ class AsmLinkedSizeTest {
                     mov eax,17
                     mov ecx,3
                     call _sample
+                    %s
                     push eax
                     call _ExitProcess@4
-                """);
+                """.formatted(extra));
         final var builder = new ProcessBuilder(System.getenv().getOrDefault("NASM_EXE", "nasm"),
                 "-f", "win32", "-Werror", "start.asm", "-o", "start.obj").directory(temp.toFile()).inheritIO();
         builder.environment().remove("NASMENV");
@@ -54,8 +55,12 @@ class AsmLinkedSizeTest {
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }
-        final var tools = AsmLinkedSize.Tools.crinkler(Path.of(NativeReference.linker()),
-                Path.of(System.getenv("AGM_CRINKLER")), temp.resolve("start.obj"), sdk(), 3);
+        return AsmLinkedSize.Tools.crinkler(Path.of(NativeReference.linker()),
+                Path.of(System.getenv("AGM_CRINKLER")), temp.resolve("start.obj"), sdk(), repetitions);
+    }
+
+    private AsmLinkedSize measure(final String body, final boolean shared, final int expected) throws Exception {
+        final var tools = tools("", 3);
         final var text = shared ? "global _sample,other\n_sample:\n" + body + "ret\nother:\n" + body + "ret\n"
                 : "global _sample\n_sample:\n" + body + "ret\n";
         final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("code.asm"), text));
@@ -92,6 +97,116 @@ class AsmLinkedSizeTest {
             assertEquals(1, measurement.runs().stream().map(AsmLinkedSize.Run::plainBytes).distinct().count());
         }
         return result;
+    }
+
+    @Test
+    void compareGoalsOnIndependentPrograms() throws Exception {
+        final var tools = tools("", 1);
+        for (final boolean shared : List.of(true, false)) {
+            final var suffix = "add eax,ecx\n".repeat(6);
+            final var text = shared ? "global _sample,other\n_sample:\n" + suffix + "ret\nother:\n" + suffix + "ret\n"
+                    : "global _sample\n_sample: add eax,ecx\nmov eax,eax\nadd eax,ecx\nret\n";
+            final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("code.asm"), text));
+            final var ranges = shared ? List.of(new FunctionRange("_sample", "other"), new FunctionRange("other", null))
+                    : List.of(new FunctionRange("_sample", null));
+            final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of()), ranges).requireFunctions();
+            for (final var goal : List.of(AsmOptimizationGoal.SIZE, AsmOptimizationGoal.COMPRESSED_SIZE)) {
+                final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, goal,
+                        new AsmCompressedSize.Options(1, 2), tools, temp, shared ? 35 : 23);
+                System.out.println(result.summary() + " agreement=" + result.agreement());
+                assertEquals(2, result.runs());
+                assertTrue(result.agreement().isPresent());
+                assertTrue(result.linked().measurements().stream().allMatch(AsmLinkedSize.Measurement::accepted));
+                assertEquals(shared && goal == AsmOptimizationGoal.COMPRESSED_SIZE, result.linked().selected().equals("original"));
+            }
+        }
+    }
+
+    @Test
+    void compareShortlistWithBranchAndConstants() throws Exception {
+        final var tools = tools("", 1);
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("branches.asm"), """
+                global _sample,cold,hot
+                _sample: jmp hot
+                cold: mov eax,42
+                ret
+                hot: mov eax,7
+                mov edx,7
+                or eax,eax
+                add eax,ecx
+                ret
+                """));
+        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        final var options = new AsmCompressedSize.Options(16, 4);
+        final var size = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.SIZE,
+                options, tools, temp, 10);
+        System.out.println(size.summary());
+        assertTrue(size.linked().measurements().stream().allMatch(AsmLinkedSize.Measurement::accepted));
+        assertEquals(size.linked().objectSearch().selected().bytes(), size.linked().measurements().stream()
+                .mapToLong(AsmLinkedSize.Measurement::objectBytes).min().orElseThrow());
+        final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                options, tools, temp, 10);
+        System.out.println(result.summary() + " agreement=" + result.agreement());
+        assertEquals(4, result.runs());
+        assertTrue(result.ranking().size() > result.runs(), result.ranking().toString());
+        assertEquals(result.ranking().stream().limit(4).map(AsmCompressedSize.Estimate::path).toList(),
+                result.linked().measurements().stream().map(AsmLinkedSize.Measurement::path).toList());
+        assertTrue(result.linked().measurements().stream().allMatch(AsmLinkedSize.Measurement::accepted));
+        assertTrue(result.linked().objectSearch().trials().stream().anyMatch(t ->
+                t.verification().result() == AsmSymbolic.Result.DIFFERENT));
+        assertTrue(result.linked().measurements().getFirst().sizes().getMin() >=
+                Files.size(result.linked().executable().orElseThrow()));
+    }
+
+    @Test
+    void layoutDependencyBlocksObjectReordering() throws Exception {
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("fixed.asm"),
+                "global _sample\n_sample: mov edx,_sample\nret\n"));
+        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        final var options = new AsmCompressedSize.Options(8, 3, Set.of(), Optional.empty(), Set.of(), true);
+        final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                options, tools("", 1), temp, 17);
+        assertEquals(1, result.runs());
+        assertEquals(1, result.ranking().size());
+        assertTrue(result.summary().contains("INCONCLUSIVE"));
+        assertTrue(result.linked().executable().isPresent());
+    }
+
+    @Test
+    void compareLayoutsWithRelocatedDataAndObjectOrder() throws Exception {
+        final var tools = tools("extern _high,_low\nadd eax,[_high]\nsub eax,[_low]", 1);
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("layout.asm"), """
+                global _sample,_high,_low
+                section .text
+                _sample: ret
+                section .data data align=4
+                _high: dd 9
+                _low: dd 2
+                """));
+        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        final var symbols = p.symbols().symbols();
+        final var options = new AsmCompressedSize.Options(4, 6, Set.of(), Optional.empty(),
+                Set.of(symbols.get("_high"), symbols.get("_low")), true);
+        final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                options, tools, temp, 24);
+        System.out.println(result.summary());
+        assertEquals(6, result.runs(), result.linked().objectSearch().trials().toString());
+        assertTrue(result.linked().measurements().stream().allMatch(AsmLinkedSize.Measurement::accepted));
+        assertTrue(result.linked().measurements().stream().anyMatch(m -> m.path().contains("split-data/reordered")));
+        final var command = new ArrayList<>(tools.packed());
+        command.add(1, "/ORDERTRIES:4");
+        final var auto = new AsmLinkedSize.Tools(tools.plain(), command, 1, tools.timeoutSeconds());
+        final var reordered = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                options, auto, temp, 24);
+        System.out.println("ORDERTRIES=4 " + reordered.summary());
+        assertEquals(result.ranking(), reordered.ranking());
+        assertEquals(6, reordered.runs());
+        assertTrue(reordered.linked().measurements().stream().allMatch(AsmLinkedSize.Measurement::accepted));
+        final var blocked = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                new AsmCompressedSize.Options(4, 1), tools, temp, 25);
+        assertEquals(1, blocked.runs());
+        assertTrue(blocked.linked().executable().isEmpty());
+        assertEquals(1, blocked.ranking().size());
     }
 
     @Test
