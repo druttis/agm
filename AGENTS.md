@@ -374,3 +374,53 @@ Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i m
 - [x] Provassemblera alternativa sekvenser med NASM och mät även hela modulen efter varje vald kombination. Räkna in ändrade hopplängder, förskjutningar och justeringar. Förkasta ogiltiga kandidater och uteblivna nettobesparingar vid `SIZE`.
 - [x] Koppla kandidaterna till verifieringen från fas 22. Redovisa antaganden, bevis, motexempel och oavgjorda resultat. Tillåt endast bevisade omskrivningar i verifierat läge.
 - [x] Kör `./gradlew.bat test nativeTest` och jämför original och optimerad 4klang med och utan `USE_SECTIONS`. Kontrollera symboler, relokeringar, observerbara resultat och bevarad källstruktur. Redovisa kod, data och sparade byte per regel i `--preview` och dokumentera utfallet i [INSTRUCTIONS.md](INSTRUCTIONS.md).
+
+### Fas 30 – Korrekthet och robusthet
+
+- [ ] Bevara strängkonstanters bytevärden från respektive källfil genom preprocessing, parsning och återgenerering. Jämför `db 'å'` och efterföljande etikettvärden med NASM för UTF-8 och Windows-1252, även i inkluderade filer.
+- [ ] Inför ett valbart strikt verifieringsläge i fil-API och CLI. Kräv bevisad ekvivalens för att spara ändrad kod. Testa alla tre verifieringsutfall och kontrollera att avvisade ändringar lämnar original och befintlig utfil orörda.
+- [ ] Modellera riktningsflaggan DF för `CLD`, `STD`, `LODSD`, `SCASD` och `REP STOSD`. Testa båda riktningarna, noll iterationer och att aritmetiska instruktioner bevarar DF.
+- [ ] Kontrollera att upprepade optimeringspass på större program når ett stabilt resultat. Rapportera vilket pass som orsakar en cykel eller överskrider iterationsgränsen.
+
+### Fas 31 – Automatisk exekvering och ljudverifiering
+
+- [ ] Automatisera assemblering, länkning och ljudrendering enligt [INSTRUCTIONS.md](INSTRUCTIONS.md) i en separat Gradle-uppgift för Windows. Rapportera saknade verktyg och referensfiler tydligt.
+- [ ] Kör original och optimerad 4klang med standarddefinitionerna och med `-DUSE_SECTIONS=1`. Jämför varje variant med sitt eget original och rapportera längd, SHA-256 och första avvikande byte.
+- [ ] Testa att jämförelsen upptäcker ändrade och avkortade ljuddata samt att körfel och tidsgränser rapporteras separat.
+- [ ] Differentialtesta fler optimeringsregler mot assemblerad maskinkod med reproducerbara starttillstånd. Spara avvikande fall som regressionstester enligt fas 22.
+
+### Fas 32 – Utökad NASM- och x86-kompatibilitet
+
+- [ ] Inventera syntax och instruktionsformer som saknas i representativa ASM-filer. Prioritera efter förekomst och dokumentera återstående begränsningar.
+- [ ] Modellera adressstorlek för implicita operander, bland annat stränginstruktioner och `LOOPNE`. Kontrollera val av index- och räknarregister samt giltiga adressprefix i alla tre processorlägen.
+- [ ] Utöka parser, instruktionstabeller, effekter och NASM-utskrift tillsammans för prioriterade former. Testa giltiga och ogiltiga kombinationer av läge, tillägg och operandstorlek.
+- [ ] Jämför återgenererade program med NASM utan optimering. Kontrollera sektionsinnehåll, symbolvärden och relokeringar där formatet medger det.
+
+### Fas 33 – Fördjupad semantisk analys och optimering
+
+- [ ] Förfina fakta om register, flaggor och värdeintervall längs villkorliga grenar. Testa hur fakta förenas vid loopar och gemensamma efterföljare.
+- [ ] Kombinera aliasanalys, stackplatser och anropskontrakt för att avgöra vilka minnesvärden som kan återanvändas över basblocksgränser.
+- [ ] Använd analysen för att eliminera redundanta beräkningar och minnesläsningar. Testa motfall med delregister, överlappande minne, möjliga fel och okända anropsmål.
+- [ ] Verifiera omskrivningarna med modellerna från fas 16–22 och jämför med maskinkod där stöd finns. Redovisa kvarstående antaganden.
+
+### Fas 34 – Global storleksoptimering av hela program
+
+- [ ] Sök efter kombinationer av blockordning, gemensamma avslutningar, hjälpfunktioner och instruktionsval över funktionsgränser. Bevara publika ingångar, ABI och observerbara layoutberoenden.
+- [ ] Mät hela modulen med NASM och räkna in hoppavstånd, justeringar, data och extra anropskod. Testa kombinationer där den lokalt minsta kandidaten ger ett större slutresultat.
+- [ ] Inför en reproducerbar sökbudget och behåll det bästa godkända resultatet när budgeten tar slut. Kontrollera att `SIZE` aldrig ökar den uppmätta totalstorleken.
+- [ ] Jämför båda 4klang-varianterna med fas 29 under samma kontrakt. Redovisa kod, initialiserade data, söktid, verifieringsstatus och ljudjämförelse.
+
+### Fas 35 – Komprimeringsmedveten optimering för Crinkler
+
+- [ ] Inför ett valbart mätsteg för Crinkler separat från NASM-genereringen. Dokumentera verktygsversion, länkflaggor, indata, objektordning och villkor för distribution.
+- [ ] Skapa reproducerbara referensbyggen för båda 4klang-varianterna. Mät variationen mellan upprepade länkningar med samma inställningar.
+- [ ] Jämför godkända kandidater efter den länkade och komprimerade filens storlek. Testa fall där större okomprimerad kod ger en mindre slutfil.
+- [ ] Kontrollera körbarhet och ljudresultat för valda byggen. Rapportera storlek före och efter komprimering, länktid och verifieringsstatus per konfiguration.
+
+### Fas 36 – Prestanda, kontinuerlig integration och distribution
+
+- [ ] Mät körtid och minnesanvändning för inläsning, analys, optimering, verifiering och externa verktyg på små och stora program. Dokumentera testmiljö och referensvärden.
+- [ ] Kör `test` och `nativeTest` i CI med Java 25 och en dokumenterad NASM-version. Redovisa körda, överhoppade och felande tester separat.
+- [ ] Ordna en separat körning för 4klang, ljudrendering och Crinkler där verktyg och lokala referensfiler finns. Håll material med distributionsbegränsningar utanför publika artefakter.
+- [ ] Lägg till `README.md` med installation, ett körbart CLI-exempel, verifieringslägen och länkar till [INSTRUCTIONS.md](INSTRUCTIONS.md).
+- [ ] Definiera versionshantering och bygg en versionsmärkt distribution. Testa installation, förhandsgranskning och sparning i en ren miljö.
