@@ -169,7 +169,8 @@ public final class AsmNasmParser {
     private Result build(final AsmExpansion expansion) {
         for (final var line : expansion.lines()) {
             final var words = line.tokens();
-            if (words.size() >= 2 && words.getFirst().value().matches("(?i)j[a-z]+|call|loopne"))
+            final int start = !words.isEmpty() && words.getFirst().value().matches("(?i)a(16|32|64)") ? 1 : 0;
+            if (words.size() >= start + 2 && words.get(start).value().matches("(?i)j[a-z]+|call|loop(e|ne|z|nz)?"))
                 branchTargets.add(words.getLast().value());
         }
         for (final var line : expansion.lines()) {

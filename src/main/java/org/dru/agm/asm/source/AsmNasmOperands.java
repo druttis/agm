@@ -71,6 +71,9 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
         }
         if (head.matches("a(16|32|64)") && !args.isEmpty())
             return instruction(args, AsmAddressSize.valueOf("BITS" + head.substring(1)));
+        if (head.equals("rep") && args.size() == 2 && lower(args.getFirst()).matches("a(16|32|64)"))
+            return instruction(List.of(tokens.getFirst(), args.getLast()),
+                    AsmAddressSize.valueOf("BITS" + lower(args.getFirst()).substring(1)));
         return instruction(tokens, null);
     }
 
@@ -114,12 +117,17 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
     }
 
     private AsmInstructionNode instruction(final List<Token> tokens, final AsmAddressSize address) {
-        if (address == null && tokens.size() == 2 && lower(tokens.getFirst()).equals("rep") && lower(tokens.getLast()).equals("stosd")) {
-            final var repeat = new AsmInstructionNode(AsmOpcode.REP_STOSD);
+        if (tokens.size() == 2 && lower(tokens.getFirst()).equals("rep") && lower(tokens.getLast()).equals("stosd")) {
+            final var repeat = new AsmInstructionNode(AsmOpcode.REP_STOSD, List.of(),
+                    address == null ? AsmInstructionNode.Encoding.DEFAULT : AsmInstructionNode.Encoding.address(address));
             AsmInstructions.resolve(repeat, target);
             return repeat;
         }
-        final var opcode = AsmOpcode.valueOf(tokens.getFirst().value().toUpperCase(Locale.ROOT));
+        final var opcode = switch (lower(tokens.getFirst())) {
+            case "loopz" -> AsmOpcode.LOOPE;
+            case "loopnz" -> AsmOpcode.LOOPNE;
+            default -> AsmOpcode.valueOf(tokens.getFirst().value().toUpperCase(Locale.ROOT));
+        };
         final var operands = new ArrayList<AsmOperand>();
         var encoding = AsmInstructionNode.Encoding.DEFAULT;
         int inferred = -1;
@@ -162,7 +170,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
                 default -> { }
             }
         }
-        if (!memory && address != null) throw new IllegalArgumentException("Unused address prefix");
+        if (!memory && address != null) encoding = AsmInstructionNode.Encoding.address(address);
         if (inferred >= 0) infer(opcode, operands, inferred);
         final var node = new AsmInstructionNode(opcode, operands, encoding);
         AsmInstructions.resolve(node, target);

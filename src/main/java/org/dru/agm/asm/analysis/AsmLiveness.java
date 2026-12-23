@@ -2,6 +2,7 @@ package org.dru.agm.asm.analysis;
 
 import org.dru.agm.asm.instruction.AsmEffects;
 import org.dru.agm.asm.instruction.AsmEffects.Flag;
+import org.dru.agm.asm.instruction.AsmOpcode;
 import org.dru.agm.asm.x86.AsmRegister;
 
 import java.util.*;
@@ -59,8 +60,9 @@ public record AsmLiveness(List<Live> before, List<Live> after) {
                 flags.addAll(before.get(next).flags());
             }
             after.set(i, new Live(registers, flags));
-            for (final var write : effect.writes())
-                registers.removeIf(r -> write.writeCovers(r, mode));
+            if (site.node().opcode() != AsmOpcode.REP_STOSD)
+                for (final var write : effect.writes())
+                    registers.removeIf(r -> write.writeCovers(r, mode));
             registers.addAll(effect.reads());
             flags.removeAll(effect.flagsWritten());
             flags.removeAll(effect.flagsUndefined());

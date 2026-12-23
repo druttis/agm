@@ -95,7 +95,7 @@ public final class AsmX87Planner {
             throw new IllegalArgumentException("Cannot schedule around layout-sensitive code");
         for (final var site : graph.sites()) {
             final var e = site.effects();
-            if (e.fpuState() == AsmEffects.FpuState.X87 || e.fpuState() == AsmEffects.FpuState.MMX
+            if (e.fpuState().x87() || e.fpuState() == AsmEffects.FpuState.MMX
                     || e.fpuState() == AsmEffects.FpuState.EMPTY_TAGS || e.flow() == AsmEffects.Flow.CALL
                     || site.unknownExit() && e.flow() != AsmEffects.Flow.NEXT)
                 throw new IllegalArgumentException("Virtual x87 requires closed control flow without calls or raw FPU state");

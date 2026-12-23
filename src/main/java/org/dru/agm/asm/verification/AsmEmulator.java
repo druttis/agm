@@ -146,16 +146,17 @@ public final class AsmEmulator {
         final var regs = new ArrayList<>(initial.registers);
         var memory = initial.memory;
         var flags = initial.flags;
-        final var index = op == SCASD || op == REP_STOSD ? AsmRegister.EDI : AsmRegister.ESI;
-        final long count = op == REP_STOSD ? read(regs, AsmRegister.ECX) : 1;
-        for (int i = 0; i < count; i++) {
+        final var width = instruction.implicitAddressSizeIn(target.mode());
+        final var index = op == SCASD || op == REP_STOSD ? width.destinationIndex() : width.sourceIndex();
+        final long count = op == REP_STOSD ? read(regs, width.counter()) : 1;
+        for (int i = 0; Long.compareUnsigned(i, count) < 0; i++) {
             if (i == maxIterations || !flags.containsKey(DF))
                 return new Execution(new State(regs, flags, memory, null), "#inconclusive", i);
             final long address = read(regs, index);
             try {
                 if (op == REP_STOSD) {
                     memory = memory.store(address, bytes, read(regs, AsmRegister.EAX));
-                    write(regs, AsmRegister.ECX, count - i - 1);
+                    write(regs, width.counter(), count - i - 1);
                 } else {
                     final long value = memory.load(address, bytes);
                     if (op == SCASD) {

@@ -88,7 +88,9 @@ public record AsmValues(Map<Integer, State> before, Map<Integer, State> after) {
                 if (copy.destination() == src && !dst.overlaps(copy.source()))
                     copies.add(new Copy(dst, copy.source()));
         }
-        return new State(values, copies);
+        final var result = new State(values, copies);
+        // A zero repeat count can leave the original index and count intact.
+        return node.opcode() == REP_STOSD ? result.join(in) : result;
     }
 
     private static AsmKnownBits evaluate(final AsmInstructionNode node, final AsmRegister dst, final State in) {

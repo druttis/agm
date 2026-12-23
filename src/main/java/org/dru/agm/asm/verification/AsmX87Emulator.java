@@ -86,12 +86,20 @@ public final class AsmX87Emulator {
     }
 
     public static Execution run(final AsmProgramNode program, final State initial, final AsmEmulator.State input) {
-        final var machine = new AsmX87Emulator(initial, program.target().mode(), input);
+        var machine = new AsmX87Emulator(initial, program.target().mode(), input);
         int completed = 0;
         AsmMemoryImage.Fault fault = null;
         if (program.sections().size() != 1)
             throw new IllegalArgumentException("Expected one flat section");
         for (final var node : program.sections().getFirst().children()) {
+            // FNINIT can clear an exception pending on entry. Execution stops at any new fault below.
+            if (node instanceof AsmInstructionNode reset && reset.opcode() == FNINIT) {
+                AsmInstructions.resolve(reset, program.target());
+                final var cpu = new AsmEmulator.State(input.registers(), input.flags(), machine.memory, null);
+                machine = new AsmX87Emulator(State.empty(0x037f), program.target().mode(), cpu);
+                completed++;
+                continue;
+            }
             if (machine.outcome != Outcome.COMPLETE)
                 break;
             if (!(node instanceof AsmInstructionNode n)) {
@@ -107,10 +115,11 @@ public final class AsmX87Emulator {
                 fault = denied.fault;
                 machine.outcome = Outcome.MEMORY_FAULT;
             }
-            if (machine.outcome == Outcome.COMPLETE)
-                completed++;
+            if (machine.outcome != Outcome.COMPLETE)
+                break;
+            completed++;
         }
-        final var state = new State(initial.control, machine.status | machine.top << 11,
+        final var state = new State(machine.control, machine.status | machine.top << 11,
                 Arrays.stream(machine.slots).map(Optional::ofNullable).toList());
         return new Execution(state, machine.memory, machine.outcome, completed, fault);
     }

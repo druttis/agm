@@ -3,13 +3,37 @@ package org.dru.agm.asm.ast;
 import org.dru.agm.asm.instruction.AsmOpcode;
 import org.dru.agm.asm.operand.AsmOperand;
 import org.dru.agm.asm.operand.AsmSymbolReference;
-import org.dru.agm.asm.x86.AsmRegister;
+import org.dru.agm.asm.x86.*;
 
 import java.util.List;
 import java.util.Objects;
 
 public final class AsmInstructionNode extends AsmNode {
-    public enum Encoding { DEFAULT, IMPLICIT_TOP, SHORT }
+    public enum Encoding {
+        DEFAULT, IMPLICIT_TOP, SHORT, A16, A32, A64;
+
+        public static Encoding address(final AsmAddressSize size) {
+            return switch (size) {
+                case BITS16 -> A16;
+                case BITS32 -> A32;
+                case BITS64 -> A64;
+            };
+        }
+
+        public boolean addressPrefix() {
+            return this == A16 || this == A32 || this == A64;
+        }
+    }
+
+    /** Explicit memory operands carry their address size in AsmMemory. */
+    public AsmAddressSize implicitAddressSizeIn(final AsmMode mode) {
+        return switch (encoding) {
+            case A16 -> AsmAddressSize.BITS16;
+            case A32 -> AsmAddressSize.BITS32;
+            case A64 -> AsmAddressSize.BITS64;
+            default -> mode.defaultAddressSize();
+        };
+    }
 
     private final Encoding encoding;
     private final AsmOpcode opcode;

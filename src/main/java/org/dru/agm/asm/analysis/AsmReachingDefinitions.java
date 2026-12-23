@@ -113,7 +113,7 @@ public record AsmReachingDefinitions(Map<Integer, State> before, Map<Integer, St
                 if ((mask & (1 << lane.part())) == 0)
                     continue;
                 out.put(lane, switch (graph.sites().get(i).node().opcode()) {
-                    case CMOVE, CMOVNE -> union(id, in.get(lane));
+                    case CMOVE, CMOVNE, REP_STOSD -> union(id, in.get(lane));
                     default -> id;
                 });
             }
@@ -129,7 +129,7 @@ public record AsmReachingDefinitions(Map<Integer, State> before, Map<Integer, St
         if (effect.writesMemory())
             out.put(Storage.MEMORY, union(id, in.memory()));
         if (effect.x87Delta() != 0 || effect.fpuState() == AsmEffects.FpuState.MMX
-                || effect.fpuState() == AsmEffects.FpuState.EMPTY_TAGS || effect.fpuState() == AsmEffects.FpuState.X87) {
+                || effect.fpuState() == AsmEffects.FpuState.EMPTY_TAGS || effect.fpuState().x87()) {
             final var bank = EnumSet.range(AsmRegister.ST0, AsmRegister.MM7);
             final var all = new HashSet<>(id);
             for (final var r : bank)

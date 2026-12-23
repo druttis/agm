@@ -23,7 +23,13 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
     public enum Flag { CF, PF, AF, ZF, SF, OF, DF }
     public static final Set<Flag> ARITHMETIC = Set.of(CF, PF, AF, ZF, SF, OF);
     public enum Flow { NEXT, BRANCH, JUMP, CALL, RETURN }
-    public enum FpuState { NONE, X87, MMX, EMPTY_TAGS, MXCSR }
+    public enum FpuState {
+        NONE, X87, X87_RESET, MMX, EMPTY_TAGS, MXCSR;
+
+        public boolean x87() {
+            return this == X87 || this == X87_RESET;
+        }
+    }
 
     public AsmEffects {
         reads = Set.copyOf(reads);
@@ -165,6 +171,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
 
         private void implicit(final AsmInstructionNode node, final AsmForm form, final AsmMode mode) {
             final var op = node.opcode();
+            final var address = node.implicitAddressSizeIn(mode);
             if (form.feature() == AsmFeature.X87) {
                 fpu = FpuState.X87;
                 trap = true;
@@ -197,33 +204,34 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                 }
                 case LODSB, LODSW, LODSD -> {
                     used.add(DF);
-                    reads.add(ESI);
-                    writes.add(ESI);
+                    reads.add(address.sourceIndex());
+                    writes.add(address.sourceIndex());
                     writes.add(op == LODSB ? AL : op == LODSW ? AX : EAX);
                     load = true;
                 }
                 case SCASD -> {
                     used.add(DF);
                     reads.add(EAX);
-                    reads.add(EDI);
-                    writes.add(EDI);
+                    reads.add(address.destinationIndex());
+                    writes.add(address.destinationIndex());
                     load = true;
                     defined.addAll(ARITHMETIC);
                 }
                 case REP_STOSD -> {
                     used.add(DF);
-                    reads.addAll(EnumSet.of(EAX, EDI, ECX));
-                    writes.addAll(EnumSet.of(EDI, ECX));
+                    reads.addAll(EnumSet.of(EAX, address.destinationIndex(), address.counter()));
+                    writes.addAll(EnumSet.of(address.destinationIndex(), address.counter()));
                     store = true;
                 }
                 case BT -> {
                     defined.add(CF);
                     undefined.addAll(EnumSet.of(OF, SF, AF, PF));
                 }
-                case LOOPNE -> {
-                    reads.add(ECX);
-                    writes.add(ECX);
-                    branch(ZF);
+                case LOOP, LOOPE, LOOPNE -> {
+                    reads.add(address.counter());
+                    writes.add(address.counter());
+                    flow = Flow.BRANCH;
+                    if (op != LOOP) used.add(ZF);
                 }
                 case FCMOVB, FCMOVNB -> used.add(CF);
                 case PUSH, POP -> stack(mode, op == PUSH);
@@ -275,6 +283,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     if (op == FUCOMIP)
                         delta = -1;
                 }
+                case FNINIT -> fpu = FpuState.X87_RESET;
                 case EMMS -> fpu = FpuState.EMPTY_TAGS;
                 case ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS, SQRTSS, ADDPS, SUBPS, MULPS, DIVPS,
                      MINPS, MAXPS, SQRTPS, ADDSD, SUBSD, MULSD, DIVSD, MINSD, MAXSD, SQRTSD,

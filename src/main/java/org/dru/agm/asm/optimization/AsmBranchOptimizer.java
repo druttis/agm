@@ -239,7 +239,7 @@ public final class AsmBranchOptimizer extends AsmRewriterVisitor<Void> {
         for (int j = 0; j < length; j++) {
             final var a = (AsmInstructionNode) nodes.get(first + j);
             final var b = (AsmInstructionNode) nodes.get(middle + 1 + j);
-            if (a.opcode() != b.opcode() || !a.operands().equals(b.operands()))
+            if (a.opcode() != b.opcode() || a.encoding() != b.encoding() || !a.operands().equals(b.operands()))
                 return false;
         }
         nodes.subList(first == i + 1 ? i : first, middle).clear();

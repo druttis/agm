@@ -393,10 +393,12 @@ Låt `AsmOptimizationGoal.SIZE` hitta och verifiera lokala besparingar även i m
 
 ### Fas 32 – Utökad NASM- och x86-kompatibilitet
 
-- [ ] Inventera syntax och instruktionsformer som saknas i representativa ASM-filer. Prioritera efter förekomst och dokumentera återstående begränsningar.
-- [ ] Modellera adressstorlek för implicita operander, bland annat stränginstruktioner och `LOOPNE`. Kontrollera val av index- och räknarregister samt giltiga adressprefix i alla tre processorlägen.
-- [ ] Utöka parser, instruktionstabeller, effekter och NASM-utskrift tillsammans för prioriterade former. Testa giltiga och ogiltiga kombinationer av läge, tillägg och operandstorlek.
-- [ ] Jämför återgenererade program med NASM utan optimering. Kontrollera sektionsinnehåll, symbolvärden och relokeringar där formatet medger det.
+- [x] Inventera syntax och instruktionsformer som saknas i representativa ASM-filer. Prioritera efter förekomst och dokumentera återstående begränsningar.
+- [x] Modellera adressstorlek för implicita operander, bland annat stränginstruktioner och `LOOPNE`. Kontrollera val av index- och räknarregister samt giltiga adressprefix i alla tre processorlägen.
+- [x] Utöka parser, instruktionstabeller, effekter och NASM-utskrift tillsammans för prioriterade former. Testa giltiga och ogiltiga kombinationer av läge, tillägg och operandstorlek.
+- [x] Jämför återgenererade program med NASM utan optimering. Kontrollera sektionsinnehåll, symbolvärden och relokeringar där formatet medger det.
+
+Fas 32 utökar adressprefix för implicita operander och stödet för LOOP-familjen, `PUSH symbol` och `FNINIT`. Se [INSTRUCTIONS.md](INSTRUCTIONS.md) för inventering, testfall och kvarvarande begränsningar.
 
 ### Fas 33 – Fördjupad semantisk analys och optimering
 

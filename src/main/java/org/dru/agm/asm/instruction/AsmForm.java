@@ -25,6 +25,9 @@ public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, 
         if (opcode != node.opcode() || operands.size() != node.operands().size()
                 || !modes.contains(target.mode()))
             return false;
+        if (node.encoding().addressPrefix() && (!opcode.implicitAddress()
+                || !target.mode().supportsAddressSize(node.implicitAddressSizeIn(target.mode()))))
+            return false;
         for (final var required : requiredFeatures())
             if (!target.supports(required)) return false;
         boolean rex = false;

@@ -62,7 +62,7 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                     nodes.add(instruction);
                     // Reordering can put a fixed rel8 destination out of reach.
                     sensitive |= instruction.encoding() == AsmInstructionNode.Encoding.SHORT
-                            || instruction.opcode() == AsmOpcode.LOOPNE;
+                            || instruction.opcode().countedLoop();
                     for (final var operand : instruction.operands()) {
                         if (operand instanceof AsmSymbolReference ref && ref.addend() != 0
                                 || operand instanceof AsmMemory m && (m.base() == AsmRegister.RIP && m.symbol() == null

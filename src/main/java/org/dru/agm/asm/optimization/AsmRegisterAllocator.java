@@ -96,7 +96,7 @@ public final class AsmRegisterAllocator {
             if (v.family() == AsmRegisterFamily.MMX)
                 for (int i = ranges.get(v).nextSetBit(0); i >= 0; i = ranges.get(v).nextSetBit(i + 1))
                     if (original.get(i).opcode() == AsmOpcode.EMMS
-                            || graph.sites().get(i).effects().fpuState() == AsmEffects.FpuState.X87)
+                            || graph.sites().get(i).effects().fpuState().x87())
                         throw new IllegalStateException("MMX live across x87 state change");
         final var colors = new AsmInterferenceGraph(ranges, original);
         final var choices = colors.color(v -> candidates(v, program.target(), convention));

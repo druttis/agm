@@ -201,6 +201,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
         output.append("    ");
         final var args = new StringJoiner(", ");
         String after = null;
+        if (node.encoding().addressPrefix())
+            output.append('a').append(node.implicitAddressSizeIn(mode).bits()).append(' ');
         final boolean implicit = node.encoding() == AsmInstructionNode.Encoding.IMPLICIT_TOP;
         for (final var operand : implicit ? node.operands().subList(1, 2) : node.operands()) {
             args.add(switch (operand) {

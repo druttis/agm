@@ -152,9 +152,13 @@ public final class AsmInstructions {
                 JO, JNO, JS, JNS, JP, JNP, JC, JNC))
             g.add(op, spec(SYMBOL, READ));
         final var legacy32 = new Group(table, Set.of(BITS32), null);
-        for (final var op : List.of(PUSHAD, POPAD, LODSB, LODSW, LODSD, SCASD, REP_STOSD))
-            legacy32.add(op);
-        legacy32.add(LOOPNE, spec(SYMBOL, READ));
+        legacy32.add(PUSHAD);
+        legacy32.add(POPAD);
+        for (final var op : List.of(LODSB, LODSW, LODSD, SCASD, REP_STOSD))
+            g.add(op);
+        for (final var op : List.of(LOOP, LOOPE, LOOPNE))
+            g.add(op, spec(SYMBOL, READ));
+        new Group(table, LEGACY, null).add(PUSH, spec(SYMBOL, READ));
         for (final var size : List.of(WORD, DWORD))
             g.add(BT, mem(size, READ), reg(size, READ));
         g.add(RET);
@@ -179,6 +183,7 @@ public final class AsmInstructions {
 
     private static void floating(final Map<AsmOpcode, List<AsmForm>> table) {
         final var g = new Group(table, ALL, X87);
+        g.add(FNINIT);
         for (final var op : List.of(FLD1, FLDZ, FLDPI, FLDL2E, FLDLN2, FABS, FCHS, FSQRT, FSIN, FCOS,
                 FRNDINT, F2XM1, FYL2X, FSCALE, FPREM, FPREM1))
             g.add(op);

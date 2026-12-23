@@ -4,7 +4,7 @@ package org.dru.agm.asm.instruction;
 public enum AsmOpcode {
     SHUFPS, SHUFPD, PSHUFD,
     CMOVE, CMOVNE, SETE, SETNE,
-    PUSHAD, POPAD, LODSB, LODSW, LODSD, SCASD, REP_STOSD, LOOPNE, BT,
+    PUSHAD, POPAD, LODSB, LODSW, LODSD, SCASD, REP_STOSD, LOOP, LOOPE, LOOPNE, BT, FNINIT,
     FIADD, FIMUL, FIDIV, FIST, FCMOVB, FCMOVNB,
     NOP, MOV, MOVZX, MOVSX, MOVSXD, LEA, XCHG, PUSH, POP,
     ADD, ADC, SUB, SBB, AND, OR, XOR, CMP, TEST, INC, DEC, NEG, NOT, MUL, IMUL, DIV, IDIV,
@@ -17,5 +17,16 @@ public enum AsmOpcode {
     MOVSS, MOVAPS, MOVUPS, ADDSS, SUBSS, MULSS, DIVSS, SQRTSS, MINSS, MAXSS, UCOMISS, COMISS,
     ADDPS, SUBPS, MULPS, DIVPS, SQRTPS, MINPS, MAXPS, ANDPS, ORPS, XORPS,
     MOVSD, MOVAPD, MOVUPD, ADDSD, SUBSD, MULSD, DIVSD, SQRTSD, MINSD, MAXSD, UCOMISD, COMISD,
-    ADDPD, SUBPD, MULPD, DIVPD, SQRTPD, MINPD, MAXPD, ANDPD, ORPD, XORPD, MOVDQA, MOVDQU
+    ADDPD, SUBPD, MULPD, DIVPD, SQRTPD, MINPD, MAXPD, ANDPD, ORPD, XORPD, MOVDQA, MOVDQU;
+
+    public boolean countedLoop() {
+        return this == LOOP || this == LOOPE || this == LOOPNE;
+    }
+
+    public boolean implicitAddress() {
+        return countedLoop() || switch (this) {
+            case LODSB, LODSW, LODSD, SCASD, REP_STOSD -> true;
+            default -> false;
+        };
+    }
 }

@@ -312,7 +312,7 @@ final var proof = AsmX87Symbolic.verify(program, optimized, 0,
         AsmX87Symbolic.Observation.IGNORE_STATUS);
 ```
 
-Använd en platt sektion med x87-instruktioner utan RET. Emulatorn stöder FLD, FLD1, FLDZ, FST, FSTP, FILD, FISTP, FXCH, FABS, FCHS och de fyra räknesätten inklusive omvända former och pop. Adresser beräknas från indataregistren utan relokeringar. Minnet är little-endian. Beräkningar använder exakta heltalsbråk före avrundning till 24, 53 eller 64 signifikanta bitar med utökat exponentområde. Kontrollordets RC väljer närmaste jämna, nedåt, uppåt eller mot noll. Lagring till DWORD och QWORD avrundar separat till målformatet. Ett efterföljande FLD kan därför ändra resultatet jämfört med att behålla det utökade värdet. Behåll mellanavrundningen om dess effekt på värden och observerade undantag inte har uteslutits.
+Använd en platt sektion med x87-instruktioner utan RET. Emulatorn stöder FNINIT, FLD, FLD1, FLDZ, FST, FSTP, FILD, FISTP, FXCH, FABS, FCHS och de fyra räknesätten inklusive omvända former och pop. Adresser beräknas från indataregistren utan relokeringar. Minnet är little-endian. Beräkningar använder exakta heltalsbråk före avrundning till 24, 53 eller 64 signifikanta bitar med utökat exponentområde. Kontrollordets RC väljer närmaste jämna, nedåt, uppåt eller mot noll. Lagring till DWORD och QWORD avrundar separat till målformatet. Ett efterföljande FLD kan därför ändra resultatet jämfört med att behålla det utökade värdet. Behåll mellanavrundningen om dess effekt på värden och observerade undantag inte har uteslutits.
 
 `EXCEPTION` stoppar vid instruktionen som utlöser ett omaskerat undantag. `completed` räknar föregående färdiga instruktioner. Vissa undantag lämnar redan ett resultat. Modellen simulerar inte senare leverans via FWAIT eller en undantagshanterare. `MEMORY_FAULT` anger nekad byteåtkomst. Omaskerade exponentfel med registerresultat, reserverad precisionskod vid aritmetik och instruktioner utanför urvalet ger `INCONCLUSIVE`. Statusmodellen omfattar TOP, undantagsflaggor, stackfel, ES/B och C1. Odefinierade villkorsbitar, instruktions- och datapekare används inte som bevis. Se [Intel SDM, volym 1, kapitel 8](https://www.intel.com/content/dam/support/us/en/documents/processors/pentium4/sb/25366521.pdf#page=255) och [FLD vid omaskerade subnormala operander](https://www.felixcloutier.com/x86/fld.html).
 
@@ -599,7 +599,7 @@ Med `--strict --preview` visar rapporten om sparning skulle blockeras. I Java an
 
 För äldre källfiler anger du exempelvis `Charset.forName("windows-1252")` som reservkodning i `AsmPreprocessorVisitor.Options`. Vid separat inläsning anger du även huvudfilens kodning i `AsmSourceFile.read`. Varje sträng i ett datadirektiv följer den fil där strängen skrevs, även vid makroexpansion. NASM-testet jämför Win32-objektens data och etikettvärden för UTF-8 och Windows-1252.
 
-`AsmEffects.ARITHMETIC` omfattar CF, PF, AF, ZF, SF och OF. DF spåras separat. Emulatorn och Z3 stöder `CLD` och `STD`. För enskilda 32-bitars stränginstruktioner använder du `AsmEmulator.runString(target, instruction, input, maxIterations)`. Resultatet anger antalet slutförda iterationer. Okänd riktning när den behövs eller slut på iterationsbudgeten ger oavgjort resultat. Vid minnesfel finns redan slutförda iterationer kvar i tillståndet. Stränginstruktionerna ingår ännu inte i Z3-modellen.
+`AsmEffects.ARITHMETIC` omfattar CF, PF, AF, ZF, SF och OF. DF spåras separat. Emulatorn och Z3 stöder `CLD` och `STD`. För enskilda stränginstruktioner i alla tre processorlägen använder du `AsmEmulator.runString(target, instruction, input, maxIterations)`. Resultatet anger antalet slutförda iterationer. Okänd riktning när den behövs eller slut på iterationsbudgeten ger oavgjort resultat. Vid minnesfel finns redan slutförda iterationer kvar i tillståndet. Stränginstruktionerna ingår ännu inte i Z3-modellen.
 
 Den lokala passkedjan i `AsmOptimizer.optimize` söker en stabil punkt i högst 128 varv. Vid en cykel rapporterar ett `IllegalStateException` de upprepade varvgränserna och vilka pass som ändrade trädet under cykeln. Vid gränsen rapporteras de ändrande passen i sista varvet. Den kostnadsstyrda sökningen har en separat sökbudget.
 
@@ -624,6 +624,30 @@ Kör enbart dessa tester med `./gradlew.bat test --tests "*AsmDifferentialTest" 
 Testprogrammen laddar samma register och flaggor, sparar utfallet och återställer DF före Windows-anropen. RSP tillhör testprogrammet. Fall som använder stackpekaren, observerar den explicit, läser eller skriver minne, har kontrollflöde eller saknar fullständiga ingångsflaggor körs i emulatorn. Detsamma gäller 16- och 32-bitarsläge och andra värdmiljöer. Då provassembleras båda träden som flat binary och emulatorn kör träden. Den avkodar inte binärfilerna.
 
 Vid direkt körning jämförs maskinkodens båda resultat med varandra och med respektive emulerat resultat. Arkitektoniskt odefinierade flaggor saknar observerbart bitvärde. En avvikelse sparas i `build/regressions/case-<id>.properties` och testet rapporterar jämförelsesteg, pass, frö, första skillnad och fil. Använd `AsmRegression.load(path).replay()` för emulatorn eller `runner.check(AsmRegression.load(path), failures)` i testmiljön för förnyad maskinkodsjämförelse. Processfel, verktygsfel, överskridna gränser och övriga oavgjorda körningar rapporteras separat. Testerna gäller de körda indata och ger inget allmänt ekvivalensbevis.
+
+## NASM- och x86-kompatibilitet (fas 32)
+
+Inventeringen utgår från projektets exempel och testfiler. Antalen nedan avser aktiva satser per konfiguration före optimering.
+
+| Källa | Konfigurationer | Resultat och prioritering |
+|---|---|---|
+| `examples/optimize.asm` och `copies.inc` | Med och utan `FAST` | Inga saknade former i de två aktiva grenarna. |
+| `src/test/resources/klang/render.asm` | Med och utan `USE_SECTIONS` | Tre `PUSH symbol` och en `FNINIT` saknades. Båda formerna stöds nu i Win32. |
+| Lokal `4klang.asm` med `4klang.inc` | Med och utan `USE_SECTIONS` | Sex LODS, fyra SCASD, en REP STOSD och en LOOPNE. Dessa fungerade i 32-bitarsläge men saknade alternativa adressstorlekar. |
+
+`LODSB`, `LODSW`, `LODSD`, `SCASD`, `REP STOSD`, `LOOP`, `LOOPE` och `LOOPNE` använder lägets normala adressstorlek om inget prefix anges. Parsern accepterar även `LOOPZ` och `LOOPNZ`. Både `rep a16 stosd` och `a16 rep stosd` skrivs som `a16 rep stosd`. Prefixet styr index och räknare. Exempelvis läser `a16 lodsd` fyra byte via SI och skriver EAX.
+
+| Prefix | Giltiga processorlägen | Källindex | Målindex | Räknare |
+|---|---|---|---|---|
+| `a16` | 16, 32 | SI | DI | CX |
+| `a32` | 16, 32, 64 | ESI | EDI | ECX |
+| `a64` | 64 | RSI | RDI | RCX |
+
+I Java används exempelvis `new AsmInstructionNode(AsmOpcode.LOOPNE, List.of(ref), AsmInstructionNode.Encoding.A16)`. Explicita minnesoperander behåller sin egen adressstorlek i `AsmMemory`. LOOP-familjen har kort hoppavstånd och blockerar layoutkänsliga omskrivningar. LOOPE och LOOPNE läser ZF. Ingen av de tre skriver flaggor. Analysen tar hänsyn till att REP kan utföra noll iterationer.
+
+`FNINIT` kräver x87. `AsmEffects.FpuState.X87_RESET` anger att stacken töms oavsett ingångsdjup. Emulatorn återställer kontrollordet till 0x037f och nollställer TOP och statusordet. `PUSH symbol` stöds i 16- och 32-bitarsläge med lägets normala stackoperandstorlek. 64-bitars symbolpush, andra REP-kombinationer och explicita segmentprefix ligger utanför urvalet. Z3-modellen saknar fortfarande stränginstruktionerna, LOOP-familjen och FNINIT.
+
+`AsmCompatibilityTest` jämför NASM:s resultat för original och återgenererad kod utan optimering. För 16-bitars flat binary jämförs alla byte. För Win32 och Win64 jämförs hela COFF-objektet inklusive sektioner, symbolvärden och relokeringar efter nollställning av tidsstämpeln. Båda filerna assembleras med samma filnamn. De större 4klang-fallen använder den separata jämförelsen i fas 28.
 
 ## Verifiering
 
