@@ -571,3 +571,53 @@ körningen, 29 var oförändrade och ingen växte. De två 4klang-varianterna ga
 - [x] Implementera saknade instruktionsformer, inklusive CVTSI2SS, med effekter och positiva och negativa tester.
 - [x] Läs, preprocessa, validera och återgenerera både main.asm och 4klang.asm i den låsta SDNA-versionen. Kräv matchande Win32-objekt mot NASM.
 - [x] Kör strikt och lokal storleksoptimering för båda filerna, verifiera utdata och dokumentera mätvärden och verifieringsgränser.
+
+Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra slutlig EXE-storlek.
+
+### Fas 43 – Crinkler-benchmarks med SDNA och Fluxerator
+
+- [ ] Dokumentera reproducerbara Win32-byggen för båda projekten med låsta revisioner, verktygsversioner, beroenden, genererade filer och länkflaggor.
+- [ ] Provlänka hela projekten med Crinkler före optimering samt med `SIZE` och `COMPRESSED_SIZE`. Använd samma inställningar och oförändrade övriga objekt i varje jämförelse.
+- [ ] Upprepa mätningarna och redovisa objektstorlek, EXE-storlek, variation, sparade byte och verifieringsstatus per projekt i README.md. Dokumentera hur resultaten återskapas i INSTRUCTIONS.md.
+
+### Fas 44 – Utökad instruktionstäckning för SSE till SSSE3
+
+- [ ] Inventera saknade former för SSE, SSE2, SSE3 och SSSE3. Modellera tilläggens beroenden och lägeskrav.
+- [ ] Implementera återstående former med operandvillkor, registereffekter per element, flaggor, minnesåtkomst, MXCSR och möjliga undantag där de är relevanta.
+- [ ] Testa giltiga och ogiltiga former mot NASM i tillämpliga lägen. Rapportera oavgjort när verifieringsmodellen saknar stöd.
+
+### Fas 45 – Symbolisk verifiering av globala och externa symboler
+
+- [ ] Modellera globala ingångar, symboladresser, relokeringar och möjliga överlapp mellan minnesområden.
+- [ ] Koppla externa anrop och data till uttryckliga kontrakt. Testa bevisad ekvivalens, motexempel och oavgjorda fall när underlag saknas.
+- [ ] Kör verifieringen på nytt för SDNA och Fluxerator och redovisa vilka ingångar som täcks och vilka antaganden som återstår.
+
+### Fas 46 – Fördjupad Crinkler-optimering
+
+- [ ] Utöka fas 41 med registerval utifrån livstider och schemaläggning av oberoende instruktioner utifrån deras effekter.
+- [ ] Pröva alternativa placeringar av kod, sektioner och data. Skydda publika ingångar, justering, relokeringar och observerbara adressavstånd.
+- [ ] Mät varje regel separat och i kombination mot fas 43. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.
+
+### Fas 47 – Automatisk kombinationssökning
+
+- [ ] Inför reproducerbar sökning med valbart frö och budget för kandidater, tid och provlänkningar. Pröva simulerad glödgning (simulated annealing).
+- [ ] Återanvänd mätningar för identiska byggindata och logga hur den bästa verifierade kandidaten kan återskapas.
+- [ ] Jämför med fas 46 vid samma provlänkningsbudget. Redovisa slutstorlek, söktid och variation mellan frön. Testa avbrott och återgång till originalet.
+
+### Fas 48 – NASM-kompatibilitet för återstående 61 referensfiler
+
+- [ ] Klassificera första hindret för strikt mätning per fil i fas 42:s referensgrupp. Skilj syntax, expansion, objektavvikelser och verifieringsbegränsningar åt.
+- [ ] Åtgärda varje felgrupp med minimala regressionstester och jämför återgenererade objekt med NASM.
+- [ ] Kör hela gruppen om 94 filer och redovisa täckning per steg. Behåll den ursprungliga gruppen om 33 filer som separat jämförelse i README.md.
+
+### Fas 49 – Batchoptimering av projekt med flera ASM-filer
+
+- [ ] Beskriv moduler, definitioner, inkluderingssökvägar, mål och länkordning i en projektkonfiguration.
+- [ ] Lös gemensamma symboler över modulgränser och skydda externa ingångar. Testa dubbla definitioner, olösta referenser och delade inkluderingsfiler.
+- [ ] Erbjud förhandsgranskning och sparning till separat katalog. Mät per modul och för hela projektet. Kontrollera att fel lämnar original och tidigare resultat orörda.
+
+### Fas 50 – Stabilisering och AGM 1.0
+
+- [ ] Mät körtid och minnesanvändning för representativa projekt och jämför kodstorlek och packad storlek med tidigare referenser.
+- [ ] Kör enhets-, NASM-, integrations- och distributionstester från en ren byggmiljö. Redovisa överhoppade tester och kvarvarande begränsningar.
+- [ ] Verifiera installationsanvisningar, CLI-exempel, Java-API och licenser. Uppdatera README.md och versionshistoriken och bygg och provkör distributionspaketet för AGM 1.0.
