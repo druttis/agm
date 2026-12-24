@@ -618,6 +618,6 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 50 – Stabilisering och AGM 1.0
 
-- [ ] Mät körtid och minnesanvändning för representativa projekt och jämför kodstorlek och packad storlek med tidigare referenser.
-- [ ] Kör enhets-, NASM-, integrations- och distributionstester från en ren byggmiljö. Redovisa överhoppade tester och kvarvarande begränsningar.
-- [ ] Verifiera installationsanvisningar, CLI-exempel, Java-API och licenser. Uppdatera README.md och versionshistoriken och bygg och provkör distributionspaketet för AGM 1.0.
+- [x] Mät körtid och minnesanvändning för representativa projekt och jämför kodstorlek och packad storlek med tidigare referenser.
+- [x] Kör enhets-, NASM-, integrations- och distributionstester från en ren byggmiljö. Redovisa överhoppade tester och kvarvarande begränsningar.
+- [x] Verifiera installationsanvisningar, CLI-exempel, Java-API och licenser. Uppdatera README.md och versionshistoriken och bygg och provkör distributionspaketet för AGM 1.0.

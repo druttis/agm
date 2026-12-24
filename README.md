@@ -1,4 +1,4 @@
-# AGM
+# AGM 1.0.0
 
 AGM läser, analyserar, optimerar och genererar x86-assembler för 16, 32 och 64 bitar. Java-API:t arbetar med ett gemensamt assemblerträd. Kommandoradsverktyget läser NASM-filer och kan bevara kommentarer, makron och villkor. NASM assemblerar resultatet.
 
@@ -61,6 +61,17 @@ I fas 41 behöll AGM originalet i båda de nya Win32-testerna. För instruktions
 
 Mätningarna gjordes på Windows x64 med JDK 25 och NASM 3.02. Se [filurval och låsta revisioner](scripts/corpus38.txt) samt [körinstruktioner och mätvillkor](INSTRUCTIONS.md) för att upprepa testerna.
 
+### Projektmätningar i AGM 1.0.0
+
+Strikt förhandsgranskning av två ASM-moduler per projekt på Windows x64, med JDK 25.0.2 och NASM 3.02. Tabellen visar medianen av fem körningar i separata JVM-processer efter en första uppvärmningskörning.
+
+| Projekt | Tid inklusive JVM-start och NASM | JVM-processens minnestopp | Kod och initialiserade data | Packad EXE med Crinkler SLOW |
+|---|---:|---:|---:|---:|
+| SDNA | 1,432 s | 411,4 MiB | 12 702 → 12 702 B | 4 082 B |
+| Fluxerator | 0,867 s | 322,3 MiB | 5 517 → 5 517 B | 4 068 B |
+
+Tiden och minnet gäller förhandsgranskningen. Packningen mättes separat. Båda projekten behöll sin tidigare kodstorlek och packade storlek. Fluxerators objekt inklusive C++ och COFF-metadata blev 31 570 byte mot tidigare 31 542. De extra 28 byten påverkade inte EXE-storleken. [Metod och testresultat](INSTRUCTIONS.md#fas-50--verifiering-av-agm-100).
+
 ### Crinkler på hela Win32-projekt
 
 Med Crinkler 3.0b i läget **SLOW** ryms båda byggena inom 4 096 byte.
@@ -74,6 +85,7 @@ till SLOW sparade 109 respektive 119 byte. **AGM sparade 0 byte** i båda profil
 | Fluxerator | INSTANT | 31 542 B | 4 187 B | 4 187 B | 4 187 B | 0 B |
 | Fluxerator | SLOW | 31 542 B | 4 068 B | 4 068 B | 4 068 B | 0 B |
 
+Tabellen visar referenserna från fas 43. Alla EXE-storlekar upprepades i fas 50.
 Varje EXE-storlek bygger på tre länkningar. OBJ totalt inkluderar COFF-metadata
 och för Fluxerator även de två C++-objekten. MSVC bäddar in sökvägar som kan
 påverka OBJ-storleken. [Byggprofil och körinstruktioner](INSTRUCTIONS.md#fas-43--crinkler-för-hela-win32-projekt)
@@ -151,8 +163,8 @@ Bygg från projektroten och packa upp i en ny katalog med PowerShell.
 
 ```powershell
 ./gradlew.bat distZip
-Expand-Archive ./build/distributions/agm-1.0.0-rc.1.zip -DestinationPath ./install
-Set-Location ./install/agm-1.0.0-rc.1
+Expand-Archive ./build/distributions/agm-1.0.0.zip -DestinationPath ./install
+Set-Location ./install/agm-1.0.0
 ```
 
 Med en färdig ZIP-fil räcker det att packa upp den och gå till katalogen som innehåller `bin` och `lib`.
@@ -193,6 +205,8 @@ AGM stöder ett urval av NASM-syntax och x86-instruktioner. Verifieringsmodeller
 Med `AsmCompressedSize.search` och `AsmOptimizationGoal.COMPRESSED_SIZE` kan Java-API:t rangordna kodvarianter och provkomprimera de mest lovande med exempelvis Crinkler. Använd bara betrodda program. Sökningen kör både den vanliga och den komprimerade filen. Se fas 35–37 i [INSTRUCTIONS.md](INSTRUCTIONS.md) för verktyg, budgetar och jämförelser.
 
 ## Utveckling och versioner
+
+Se [versionshistoriken](CHANGELOG.md) och [licenser för medföljande bibliotek](THIRD-PARTY.md). AGM har ännu ingen egen angiven distributionslicens.
 
 Kör `./gradlew.bat test nativeTest` i projektroten. Referenstesterna på Windows x64 behöver Visual C++ Build Tools med x64-länkare och Windows SDK. Kör `./gradlew.bat optionalTest` separat för lokala 4klang-filer och Crinkler. Se [utvecklingsplanen på GitHub](https://github.com/druttis/agm/blob/HEAD/AGENTS.md).
 

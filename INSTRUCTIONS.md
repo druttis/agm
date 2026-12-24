@@ -781,7 +781,7 @@ GitHub Actions kör `test`, `nativeTest` och `distZip` på Windows med Temurin 2
 
 Kör lokala tester separat med `./gradlew.bat optionalTest` följt av `./scripts/test-summary.ps1 -Suites test,nativeTest,optionalTest`. De två 4klang-testerna använder `.local/4klang` och Crinkler-testerna använder `AGM_CRINKLER`. Saknade valfria beroenden leder till överhoppade tester när respektive huvudfil eller miljövariabel saknas. Inga sådana filer krävs i CI.
 
-Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Ange `-Archive` om det finns flera versioner i `build/distributions`.
+Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Standardvalet är versionen i `build.gradle.kts`. Ange `-Archive` för en annan sökväg.
 
 ## Komprimeringsmedveten sökning (fas 37)
 
@@ -1346,6 +1346,69 @@ Vid sparning måste föräldrakatalogen finnas och målkatalogen vara ny. AGM ko
 att originalen är oförändrade innan den temporära katalogen flyttas till målet.
 Vid fel städas arbetskopian bort. Testerna täcker bland annat en sen nekad omskrivning,
 ett befintligt resultat och omkörning från den sparade projektfilen.
+
+## Fas 50 – verifiering av AGM 1.0.0
+
+Kör i en ny arbetskopia på Windows x64 med JDK 25 och NASM 3.02.
+För hela integrationstestet krävs även testfilerna för 4klang, verktygen och miljövariablerna
+i fas 43 samt `AGM_PROJECT_OBJECTS=1`. Placera testkällorna utanför `build` eftersom
+`clean` tar bort den katalogen. Kopiera in Shader Minifier först efter `clean`.
+
+```powershell
+./gradlew.bat clean test nativeTest optionalTest benchmark distZip installDist --no-build-cache --continue
+if ($LASTEXITCODE) { throw 'Bygget eller testerna misslyckades' }
+./scripts/test-summary.ps1 -Suites test,nativeTest,optionalTest
+./scripts/test-distribution.ps1
+./scripts/measure-nasm.ps1
+python -I scripts/benchmark-summary.py
+./scripts/measure-projects.ps1 -Installation build/install/agm
+Copy-Item 'C:\tools\shader_minifier.exe' build/shader_minifier.exe
+python -I scripts/benchmark43.py --profile instant
+python -I scripts/benchmark43.py --profile slow
+```
+
+### Installation och API
+
+Distributionstestet jämför innehållslistan och licenstexterna, kör båda CLI-exemplen och
+kompilerar `scripts/ProjectSmoke.java` från källarkivet mot enbart ZIP-filens bibliotek.
+Det öppnar det sparade projektet igen, kontrollerar att `helper` tillhör rätt modul
+och kräver att ytterligare en körning ger 12 → 12 byte.
+Ett motsvarande anrop i en Java 25-applikation med `lib/*` på klassökvägen är
+
+```java
+import java.nio.file.Path;
+import org.dru.agm.asm.source.AsmProjectOptimizer;
+
+class Preview {
+    public static void main(final String[] args) throws Exception {
+        final var report = AsmProjectOptimizer.preview(Path.of("examples/project/demo.agm"));
+        System.out.println(report.summary());
+    }
+}
+```
+
+### Resultat och begränsningar
+
+I den isolerade byggkatalogen kördes 261 enhetstester, 48 NASM- och native-tester
+och 16 valfria integrationstester. Alla 325 godkändes. Inga hoppades över.
+Bygget använde lokalt installerade verktyg och den befintliga Gradle-cachen för
+beroenden. Testet avser Windows x64. Ingen annan värdplattform har verifierats här.
+
+För 1 024 instruktioner tog inläsning 15,109 ms, analys 11,025 ms, optimering
+61,524 ms och symbolisk kontroll 50,934 ms. Optimeringen allokerade
+72 912 128 byte på Java-tråden mot 68 603 392 i fas 36. Tiden för det steget
+var tidigare 45,509 ms. Detta är två enskilda mätserier med fem prov per steg.
+Det går inte att tillskriva tidsskillnaden en viss kodändring utifrån dem.
+
+Projektmätningen använder båda ASM-modulerna i varje projekt, samma definitioner
+och mål som i referenstesterna samt strikt förhandsgranskning. För SDNA hämtar
+skriptet externa biblioteksnamn ur den låsta källan. AGM löser `_4klang_render@4`
+mellan modulerna. Varje prov startar en ny JVM med `-Xmx1g`. Första körningen
+utesluts. Rapporten visar separata medianer av fem tider och fem högsta observerade
+värden för resident minne i JVM-processen (`PeakWorkingSet64`, avläsning var 10 ms).
+Tiden inkluderar JVM-start och NASM. Minnet omfattar även nativt minne i JVM-processen
+men inga underprocesser. Sista minnestoppen kan missas. Rådata sparas i
+`build/measure-<id>/*.csv`. Se [README](README.md#projektmätningar-i-agm-100).
 
 ## Verifiering
 
