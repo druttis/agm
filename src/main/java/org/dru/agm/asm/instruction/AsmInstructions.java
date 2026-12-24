@@ -323,6 +323,13 @@ public final class AsmInstructions {
             final var read = spec(VECTOR, READ);
             final var write = spec(VECTOR, WRITE);
             final var update = spec(VECTOR, READ_WRITE);
+            if (single) {
+                g.add(CVTSI2SS, update, reg(DWORD, READ));
+                g.add(CVTSI2SS, update, mem(DWORD, READ));
+                final var wide = new Group(table, LONG, SSE);
+                wide.add(CVTSI2SS, update, reg(QWORD, READ));
+                wide.add(CVTSI2SS, update, mem(QWORD, READ));
+            }
             for (final var source : List.of(read, mem(OWORD, READ))) {
                 g.add(single ? SHUFPS : SHUFPD, update, source, imm(BYTE));
                 if (!single)

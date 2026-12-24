@@ -24,6 +24,14 @@ class AsmNasmParserTest {
     }
 
     @Test
+    void bssAlignmentCannotSpecifyInitializedPadding() {
+        assertThrows(ParseException.class, () -> AsmNasmParser.parse(
+                expand("section .bss\nresb 1\nalign 4, db 0\n"), TARGET));
+        assertThrows(ParseException.class, () -> AsmNasmParser.parse(
+                expand("section .data\nalignb 4\n"), TARGET));
+    }
+
+    @Test
     void scopesAndExplicitFunctions() {
         final var expansion = expand("""
                 [bits 64]
@@ -143,6 +151,7 @@ class AsmNasmParserTest {
                         fld dword [eax]
                         fstp dword [eax]
                         movups xmm0, [eax]
+                        cvtsi2ss xmm1, eax
                         addpd xmm0, xmm1
                         jnz .done
                         call helper
@@ -152,7 +161,9 @@ class AsmNasmParserTest {
                     align 16, db 0
                     %s helper+4, entry
                     section .bss bss
-                    buffer resd 11
+                    buffer resd 12
+                    align 8
+                    aligned resd 1
                     alignb 16
                     """.formatted(wide ? 64 : 32, wide ? "rel " : "", wide ? "dq" : "dd"));
         }

@@ -59,6 +59,8 @@ tasks.register<Test>("nativeTest") {
 }
 
 tasks.register<Test>("optionalTest") {
+    inputs.property("demos", providers.environmentVariable("AGM_DEMOS").orElse(""))
+    outputs.upToDateWhen { System.getenv("AGM_DEMOS") == null }
     inputs.property("corpus", providers.environmentVariable("AGM_CORPUS").orElse(""))
     outputs.upToDateWhen { System.getenv("AGM_CORPUS") == null }
     inputs.property("crinkler", providers.environmentVariable("AGM_CRINKLER").orElse(""))

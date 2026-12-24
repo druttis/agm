@@ -48,6 +48,20 @@ I fas 41 behöll AGM originalet i båda de nya Win32-testerna. För instruktions
 
 Mätningarna gjordes på Windows x64 med JDK 25 och NASM 3.02. Se [filurval och låsta revisioner](scripts/corpus38.txt) samt [körinstruktioner och mätvillkor](INSTRUCTIONS.md) för att upprepa testerna.
 
+### Integrationstester med demokod
+
+| Win32-källa | Kod och initialiserade data | AGM efter preprocessing | AGM efter AST-generering |
+|---|---:|---|---|
+| [SDNA](https://github.com/mrBuckRamJam/SDNA) main.asm | 6 983 B | Matchar NASM | Matchar NASM |
+| SDNA 4klang.asm | 5 719 B | Matchar NASM | Matchar NASM |
+| [Sk8](https://github.com/adamkohazi/demo-sk8) 4klang.asm | 3 201 B | Matchar NASM | Matchar NASM |
+| [Fluxerator](https://github.com/vsariola/fluxerator) 4klang.asm | 4 531 B | Matchar NASM | Matchar NASM |
+| Fluxerator minirocket.asm | 986 B | Matchar NASM | Matchar NASM |
+
+Storlekarna gäller enskilda objekt före länkning. Fluxerator ingår i de 94 referensfilerna. [SDNA och Sk8 körs separat](INSTRUCTIONS.md#valfria-demotester) och påverkar inte totalsumman.
+
+För SDNA gav både strikt och lokal storleksoptimering **12 702 → 12 702 B (0 B sparade)**. AGM behöll originalkällorna byte för byte. Den symboliska verifieringen av hela modulerna är oavgjord eftersom de innehåller icke-lokala symboler.
+
 ## Installation på Windows x64
 
 Installera JDK 25 och NASM 3.02. Ange `JAVA_HOME` eller ha `java` i PATH. Lägg `nasm.exe` i PATH eller ange hela sökvägen i `NASM_EXE`. ZIP-filen innehåller startskript, Java-beroenden inklusive Z3, exempel och dokumentation.

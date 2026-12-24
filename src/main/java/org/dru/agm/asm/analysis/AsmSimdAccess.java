@@ -29,7 +29,7 @@ public record AsmSimdAccess(Map<AsmRegister, Integer> reads, Map<AsmRegister, In
         final var args = node.operands();
         final var op = node.opcode();
         final int low = switch (op) {
-            case MOVD, MOVSS, ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS, SQRTSS, COMISS, UCOMISS -> 15;
+            case MOVD, MOVSS, CVTSI2SS, ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS, SQRTSS, COMISS, UCOMISS -> 15;
             case MOVQ, MOVSD, ADDSD, SUBSD, MULSD, DIVSD, MINSD, MAXSD, SQRTSD, COMISD, UCOMISD -> 255;
             default -> 65535;
         };
@@ -47,7 +47,7 @@ public record AsmSimdAccess(Map<AsmRegister, Integer> reads, Map<AsmRegister, In
             for (int i = 0; i < args.size(); i++) {
                 final var access = form.operands().get(i).access();
                 final boolean move = op == MOVSS || op == MOVSD;
-                final boolean preserved = i == 0 && (move || op == SQRTSS || op == SQRTSD);
+                final boolean preserved = i == 0 && (move || op == CVTSI2SS || op == SQRTSS || op == SQRTSD);
                 if (!preserved && (access == AsmAccess.READ || access == AsmAccess.READ_WRITE))
                     mark(reads, args.get(i), low);
                 if (access == AsmAccess.WRITE || access == AsmAccess.READ_WRITE) {

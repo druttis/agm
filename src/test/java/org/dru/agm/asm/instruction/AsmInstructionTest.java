@@ -1,6 +1,7 @@
 package org.dru.agm.asm.instruction;
 
 import org.dru.agm.asm.ast.*;
+import org.dru.agm.asm.analysis.AsmSimdAccess;
 import org.dru.agm.asm.module.*;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.x86.*;
@@ -31,6 +32,27 @@ class AsmInstructionTest {
     private static void invalid(final AsmTarget target, final AsmOpcode op, final AsmOperand... args) {
         assertThrows(IllegalArgumentException.class,
                 () -> AsmInstructions.resolve(new AsmInstructionNode(op, args), target));
+    }
+
+    @Test
+    void convertSignedIntegerPreservesUpperXmmBytes() {
+        final var sse = new AsmTarget(BITS32, Set.of(SSE));
+        final var node = new AsmInstructionNode(CVTSI2SS, XMM0, EAX);
+        assertEquals(SSE, AsmInstructions.resolve(node, sse).feature());
+        final var lanes = AsmSimdAccess.analyze(node, sse);
+        assertTrue(lanes.reads().isEmpty());
+        assertEquals(java.util.Map.of(XMM0, 15), lanes.writes());
+        final var conversion = effects(CVTSI2SS, XMM0, RAX);
+        assertEquals(Set.of(XMM0, RAX), conversion.reads());
+        assertEquals(Set.of(XMM0), conversion.writes());
+        assertEquals(AsmEffects.FpuState.MXCSR, conversion.fpuState());
+        assertTrue(conversion.mayTrap());
+        assertTrue(effects(CVTSI2SS, XMM1, new AsmMemory(QWORD, RAX, 0)).readsMemory());
+        invalid(BASE, CVTSI2SS, XMM0, EAX);
+        invalid(sse, CVTSI2SS, XMM0, new AsmMemory(QWORD, EAX, 0));
+        invalid(ALL, CVTSI2SS, XMM0, AX);
+        invalid(ALL, CVTSI2SS, XMM0, XMM1);
+        invalid(ALL, CVTSI2SS, EAX, ECX);
     }
 
     @Test

@@ -78,7 +78,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
         if (head.equals("align") || head.equals("alignb")) {
             final var parts = AsmMacroArguments.split(args);
             final boolean bss = section.flags().contains(AsmSectionFlag.UNINITIALIZED);
-            if (bss != head.equals("alignb") || parts.isEmpty() || parts.size() > (bss ? 1 : 2))
+            if ((!bss && head.equals("alignb")) || parts.isEmpty() || parts.size() > (bss ? 1 : 2))
                 throw new IllegalArgumentException("Invalid alignment directive");
             Integer fill = null;
             if (parts.size() == 2) {

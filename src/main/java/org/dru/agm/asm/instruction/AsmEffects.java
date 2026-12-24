@@ -371,7 +371,7 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     if (op == COMISS || op == UCOMISS || op == COMISD || op == UCOMISD)
                         defined.addAll(ARITHMETIC);
                 }
-                case CVTDQ2PS, CVTPS2DQ -> {
+                case CVTSI2SS, CVTDQ2PS, CVTPS2DQ -> {
                     fpu = FpuState.MXCSR;
                     trap = true;
                 }

@@ -1,0 +1,5 @@
+# mrBuckRamJam/SDNA e9f4f9359bcb5f56e5652d27085c150974d9a0e0
+# adamkohazi/demo-sk8 7a0543a51407fa2e41ffcd3e097c9af1b99099d0
+32 SDNA/sdna/main.asm
+32 SDNA/sdna/4klang.asm
+32 demo-sk8/tools/4klang/4klang.asm

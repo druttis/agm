@@ -565,3 +565,9 @@ körningen, 29 var oförändrade och ingen växte. De två 4klang-varianterna ga
 
 - [x] Pröva alternativa instruktionsordningar, registerval och placeringar av kod och data som ger fler återkommande bytesekvenser.
 - [x] Rangordna kandidater med kompressionsmodellen och provlänka de mest lovande med Crinkler. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.
+
+### Fas 42 – Fullständig SDNA-kompatibilitet
+
+- [x] Implementera saknade instruktionsformer, inklusive CVTSI2SS, med effekter och positiva och negativa tester.
+- [x] Läs, preprocessa, validera och återgenerera både main.asm och 4klang.asm i den låsta SDNA-versionen. Kräv matchande Win32-objekt mot NASM.
+- [x] Kör strikt och lokal storleksoptimering för båda filerna, verifiera utdata och dokumentera mätvärden och verifieringsgränser.

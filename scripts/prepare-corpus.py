@@ -5,9 +5,9 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 
-def prepare(root):
+def prepare(root, manifest="corpus38.txt"):
     root.mkdir(exist_ok=True, parents=True)
-    for line in Path(__file__).with_name("corpus38.txt").read_text().splitlines():
+    for line in Path(__file__).with_name(manifest).read_text().splitlines():
         if not line.startswith("# "):
             continue
         _, repo, revision = line.split()
@@ -21,7 +21,8 @@ def prepare(root):
             actual = subprocess.check_output(["git", "-C", str(path), *args], text=True)
             if actual.strip() != expected:
                 raise ValueError(f"Unexpected revision or changes in {path}")
-    rocket(root)
+    if manifest == "corpus38.txt":
+        rocket(root)
 
 
 def rocket(root):
@@ -54,4 +55,9 @@ def rocket(root):
 
 
 if __name__ == "__main__":
-    prepare(Path(os.environ["AGM_CORPUS"]).resolve())
+    if os.environ.get("AGM_CORPUS"):
+        prepare(Path(os.environ["AGM_CORPUS"]).resolve())
+    elif not os.environ.get("AGM_DEMOS"):
+        raise SystemExit("Set AGM_CORPUS or AGM_DEMOS")
+    if os.environ.get("AGM_DEMOS"):
+        prepare(Path(os.environ["AGM_DEMOS"]).resolve(), "demos.txt")

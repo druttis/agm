@@ -18,7 +18,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Read and assemble only. Never link or execute corpus inputs. */
 @Tag("optional")
-@EnabledIfEnvironmentVariable(named = "AGM_CORPUS", matches = ".+")
 class AsmCorpusTest {
     private static String assemble(final Path input, final Path dir, final AsmNasmFormat format,
                                    final AsmPreprocessorVisitor.Options options, final boolean strict) throws Exception {
@@ -76,13 +75,30 @@ class AsmCorpusTest {
     }
 
     @Test
-    void corpus(@TempDir final Path temp) throws Exception {
-        final var root = Path.of(System.getenv("AGM_CORPUS")).toAbsolutePath().normalize();
+    @EnabledIfEnvironmentVariable(named = "AGM_DEMOS", matches = ".+")
+    void demos(@TempDir final Path temp) throws Exception {
+        final var rows = measure(temp, "AGM_DEMOS", "demos");
+        final var reference = new HashMap<>(Map.of("SDNA/sdna/main.asm", 6983,
+                "SDNA/sdna/4klang.asm", 5719, "demo-sk8/tools/4klang/4klang.asm", 3201));
+        for (final var line : rows.subList(1, rows.size())) {
+            final var fields = line.split("\t");
+            assertEquals(reference.remove(fields[0]), Integer.valueOf(fields[12]), line);
+            assertEquals("OK", fields[5], line);
+            assertEquals("OK", fields[6], line);
+            assertEquals("OK", fields[7], line);
+            assertNotEquals("-", fields[8], line);
+            assertNotEquals("-", fields[16], line);
+            assertEquals("-", fields[11], line);
+        }
+        assertTrue(reference.isEmpty(), reference.toString());
+    }
+
+    private static List<String> measure(final Path temp, final String variable, final String manifest) throws Exception {
+        final var root = Path.of(System.getenv(variable)).toAbsolutePath().normalize();
         final var rows = new ArrayList<String>();
         rows.add("source\tNASM\twarningsAsErrors\tsourceBytes\tpreprocess\texpansionObject\tparseAndValidate\tastObject\tpreview\tverification\tpayload\tfirstIssue");
         rows.set(0, rows.getFirst() + "\trawBytes\tdeflateBytes\tsavedBytes\tmodelBits\tlocalBytes\tlocalRules\tlocalVerification\tlocalRejected\tstrictReason");
-        int preview = 0;
-        for (final var line : Files.readAllLines(Path.of("scripts/corpus38.txt"))) {
+        for (final var line : Files.readAllLines(Path.of("scripts", manifest + ".txt"))) {
             if (line.startsWith("#")) continue;
             final var fields = line.split(" ", 2);
             final var mode = AsmMode.valueOf("BITS" + fields[0]);
@@ -103,6 +119,7 @@ class AsmCorpusTest {
                 if (mode == AsmMode.BITS64) defines.put("__x86_64__", "1");
             }
             if (name.startsWith("fluxerator/")) includes.add(root);
+            if (name.startsWith("demo-sk8/")) includes.add(root.resolve("demo-sk8/assets/music/output"));
             final var options = new AsmPreprocessorVisitor.Options(defines, includes);
             final var target = new AsmTarget(mode, EnumSet.allOf(AsmFeature.class));
             final var row = new String[21];
@@ -141,10 +158,26 @@ class AsmCorpusTest {
                 if (!row[7].equals("OK")) row[11] = "AST object mismatch";
                 if (!report.diff().isEmpty()) assertEquals("PROVED", row[9], name);
                 row[20] = report.verification().reason();
-                preview++;
                 final var local = new AsmFileOptimizer(target, format, options, AsmSourceOptimizer.Output.PRESERVE,
                         AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, new AsmLocalSize.Contract(false, false, -1));
                 final var measured = local.preview(input, null);
+                if (name.startsWith("SDNA/")) {
+                    for (final var pass : List.of(optimizer, local)) {
+                        final var output = dir.resolve(pass == optimizer ? "strict.asm" : "local.asm");
+                        final var saved = pass.save(input, output);
+                        assertEquals((pass == optimizer ? report : measured).after(), saved.after());
+                        final var assembled = dir.resolve(output.getFileName() + "-object");
+                        assemble(output, assembled, format, options, false);
+                        if (saved.diff().isEmpty()) {
+                            assertEquals(-1L, Files.mismatch(input, output));
+                            AsmKlangTest.compare(original, assembled);
+                        } else {
+                            assertTrue(saved.after().bytes() < raw.length, name);
+                            assertEquals(saved.after().bytes(), AsmInstructionSize.initializedBytes(
+                                    assembled.resolve("module.obj"), format).length);
+                        }
+                    }
+                }
                 assertEquals(raw.length, measured.before().bytes(), name);
                 assertTrue(measured.after().bytes() <= raw.length, name);
                 row[16] = Long.toString(measured.after().bytes());
@@ -158,7 +191,15 @@ class AsmCorpusTest {
             rows.add(String.join("\t", Arrays.stream(row).map(s -> s.replace(root + File.separator, "")
                     .replaceAll("[\\r\\n\\t]+", " ")).toList()));
         }
-        Files.write(Path.of("build/corpus38.tsv"), rows);
+        Files.write(Path.of("build", manifest + ".tsv"), rows);
+        return rows;
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "AGM_CORPUS", matches = ".+")
+    void corpus(@TempDir final Path temp) throws Exception {
+        final var rows = measure(temp, "AGM_CORPUS", "corpus38");
+        final long preview = rows.stream().skip(1).filter(row -> !row.split("\t")[8].equals("-")).count();
         assertEquals(95, rows.size());
         assertTrue(preview >= 33, "Preview regression: " + preview);
         for (final var line : rows.subList(1, rows.size())) {

@@ -988,6 +988,27 @@ motexempel, oavgjorda bevis, skyddad källa och utebliven nettovinst.
 För 4klang gäller kommandona ovan för Win32. Win64 stöder kontraktet för
 flyttbar kod utan de extra Win32-villkoren för minne, returflaggor och x87.
 
+## Valfria demotester
+
+Kör från projektroten med Git, Python 3, JDK 25 och NASM 3.02 i PATH.
+
+```powershell
+$env:AGM_DEMOS = Join-Path $PWD 'build/demos'
+python -I scripts/prepare-corpus.py
+./gradlew.bat optionalTest --tests "*AsmCorpusTest.demos"
+```
+
+[Manifestet](scripts/demos.txt) låser SDNA och Sk8 till specifika Git-revisioner.
+Förberedelsen kontrollerar revisionerna och att arbetskopiorna är rena.
+Om även `AGM_CORPUS` är satt förbereds referensgruppen med Fluxerator enligt fas 38.
+Inga externa byggskript körs. Testet varken länkar eller kör demoprogrammen.
+
+`build/demos.tsv` redovisar varje steg. Testet kontrollerar storleken på kod och
+initialiserade data, byteidentisk källtext och att NASM ger matchande objekt
+före och efter AGM:s preprocessing. Sk8 använder `assets/music/output/4klang.inc`.
+Alla tre filer måste också klara parsning, validering, objektjämförelse efter
+AST-generering och både strikt och lokal storleksmätning.
+
 ## Fas 41 – Crinkler-styrd optimering
 
 `order-value` och `order-register` sorterar sammanhängande MOV-instruktioner med omedelbara värden efter konstant respektive målregister. Registren måste vara oberoende. En etikett eller minnesåtkomst bryter följden. Sökningen kan kombinera ordningen med registerbyten och befintliga blockplaceringar. För minst tre flyttbara dataobjekt kan `suffix-data` gruppera liknande slutbyte genom att jämföra objekten bakifrån. Innehållet i varje objekt bevaras.
@@ -1001,6 +1022,26 @@ Ange `AGM_CRINKLER` enligt fas 35 och kör från projektroten på Windows.
 ```
 
 Med Crinkler 3.0b och `/COMPMODE:INSTANT` gjordes en mätning per variant. I ordningstestet gav originalet och `order-value` 472 byte, medan byte av ECX och EDX gav 473 byte. Alla sex byggen gav returkod 23. I datatestet gav originalet, `suffix-data`, `split-data` och `reverse-data` 478 byte och returkod 788. Båda testerna behöll originalet. Endast projektets egna testprogram kördes. Den externa NASM-samlingen mäts separat före länkning.
+
+## Fas 42 – SDNA
+
+Kör [demotesterna](#valfria-demotester) för den låsta Win32-versionen.
+SSE-instruktionen `CVTSI2SS` läser ett 32-bitars heltal från register eller
+minne. I 64-bitarsläge tillåts även 64-bitars heltal. Instruktionen skriver
+de lägsta 32 bitarna i XMM-registret, bevarar de övre 96 och kan påverka MXCSR.
+AGM skriver `align` utan explicit fyllnad i BSS som `alignb` för att reservera
+utrymme utan att initiera minne.
+
+| Modul | Original | Strikt SIZE | Lokalt med flyttbar kod |
+|---|---:|---:|---:|
+| main.asm | 6 983 B | 6 983 B | 6 983 B |
+| 4klang.asm | 5 719 B | 5 719 B | 5 719 B |
+
+Testet sparar båda varianterna i en temporär katalog och assemblerar dem igen
+med NASM. Båda behöll källtexten byte för byte. Jämförelsen av Win32-objekt
+omfattar sektioner, BSS-storlek, symboler och relokeringar. Den symboliska
+helmodulskontrollen ger `INCONCLUSIVE` eftersom modellen bara stöder lokala
+symboler. Inga EXE-storlekar eller körresultat ingår i dessa mätningar.
 
 ## Verifiering
 
