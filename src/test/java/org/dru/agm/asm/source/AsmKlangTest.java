@@ -177,6 +177,8 @@ class AsmKlangTest {
         final var input = FILES.resolve("4klang.asm");
         Files.copy(FILES.resolve("4klang.inc"), reference.resolve("4klang.inc"));
         final var expected = Files.readString(input)
+                .replaceFirst("mov\\s+edi, go4k_synth_wrk\\s+add\\s+edi, go4k_instrument.size",
+                        "mov edi, go4k_synth_wrk + go4k_instrument.size")
                 .replaceAll("word \\[VAL-2\\], (FST_ADD|FST_POP)", "byte [VAL-1], ($1 >> 8)")
                 .replaceAll("jmp\\s+short go4kUpdateInstrument_done", "");
         Files.writeString(reference.resolve("4klang.asm"), expected);
@@ -190,7 +192,7 @@ class AsmKlangTest {
             final var strict = new AsmFileOptimizer(TARGET, AsmNasmFormat.WIN32, options,
                     AsmSourceOptimizer.Output.EXPANDED, AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE,
                     new AsmLocalSize.Contract(false, false, -1)).preview(input, output);
-            assertEquals(3919, strict.after().bytes());
+            assertEquals(3913, strict.after().bytes());
             assertEquals(4, strict.skipped().stream().filter(s -> s.reason().contains("test-byte")).count());
             final var preserved = new AsmFileOptimizer(TARGET, AsmNasmFormat.WIN32, options,
                     AsmSourceOptimizer.Output.PRESERVE, AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE,
@@ -199,7 +201,8 @@ class AsmKlangTest {
             final var report = job.save(input, output);
             System.out.println(report.details());
             assertEquals(3921, report.before().bytes());
-            assertEquals(3911, report.after().bytes(), () -> report.skipped().toString());
+            assertEquals(3905, report.after().bytes(), () -> report.skipped().toString());
+            assertTrue(report.details().contains("symbol-add total saved 6 bytes"));
             assertTrue(report.details().contains("test-byte total saved 8 bytes"));
             assertTrue(report.details().contains("fallthrough total saved 2 bytes"));
             assertTrue(report.details().stream().anyMatch(s -> s.contains("go4k_synth_commands [0..255] targets 13")

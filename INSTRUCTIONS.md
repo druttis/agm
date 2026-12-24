@@ -546,7 +546,7 @@ Den genererade filen assembleras i en separat katalog utan inkluderingsfil eller
 
 ### Fas 29 – Lokal storlekssökning
 
-Välj `--goal size --relocatable-code` för den lokala sökningen i 32-bitars Win32. Flaggan anger att alla ingångar är symboliska, att indirekta anrop och hopp bara går till deklarerade ingångar eller externa mål och att programmet inte läser kodbyte eller observerar numeriska kodadresser, returadresser eller avstånd mellan etiketter. Använd inte läget för självmodifierande kod eller kod med dolda ingångar. AGM avvisar identifierade läsningar ur kod, referenser inuti instruktioner och tvetydiga kodsektioner.
+Välj `--goal size --relocatable-code` för den lokala sökningen i Win32 och Win64. Flaggan anger att alla ingångar är symboliska, att indirekta anrop och hopp bara går till deklarerade ingångar eller externa mål och att programmet inte läser kodbyte eller observerar numeriska kodadresser, returadresser eller avstånd mellan etiketter. Använd inte läget för självmodifierande kod eller kod med dolda ingångar. AGM avvisar identifierade läsningar ur kod, referenser inuti instruktioner och tvetydiga kodsektioner.
 
 Kör från projektroten efter bygget ovan. För den andra varianten lägger du till `-D USE_SECTIONS=1`.
 
@@ -568,11 +568,13 @@ Sökningen analyserar om trädet efter varje accepterad ändring. Den provar hö
 | --- | ---: | ---: | ---: |
 | Ursprunglig modul | 1 977 | 1 944 | 3 921 |
 | Hopp till nästa instruktion borttaget | 1 975 | 1 944 | 3 919 |
-| Dessutom fyra smalare TEST under båda villkoren | 1 967 | 1 944 | 3 911 |
+| Fas 29 med fyra smalare TEST under båda villkoren | 1 967 | 1 944 | 3 911 |
+| Fas 40 med flyttbar kod och oförändrad läsbredd | 1 969 | 1 944 | 3 913 |
+| Fas 40 med fyra smalare TEST under båda villkoren | 1 961 | 1 944 | 3 905 |
 
 Tabellen visar byte före länkning och komprimering. BSS och COFF-metadata ingår inte. Anropstabellen `go4k_synth_commands` har 13 identifierade mål. Indexintervallet 0–255 täcker fler platser, så okända mål finns kvar i analysen.
 
-Rapportens lokala `PROVED` gäller respektive regel under angivna villkor. För `TEST` jämförs alla 65 536 ordvärden med avseende på levande flaggor. CF och OF nollställs i båda fallen och AF är odefinierad. För `FXCH` används x87-stackanalysen och Z3. Helmodulens separata kontroll ger `INCONCLUSIVE` för 4klang med publika symboler. Integrationstestet jämför den automatiskt genererade objektfilen mot en oberoende källändring med samma fem omskrivningar, inklusive sektionsbyte, symboler och relokeringar. Testet kör inte hela synten och jämför inte ljudbuffertar.
+Rapportens lokala `PROVED` gäller respektive regel under angivna villkor. För `TEST` jämförs alla 65 536 ordvärden med avseende på levande flaggor. CF och OF nollställs i båda fallen och AF är odefinierad. För `FXCH` används x87-stackanalysen och Z3. Helmodulens separata kontroll ger `INCONCLUSIVE` för 4klang med publika symboler. Integrationstestet jämför den automatiskt genererade objektfilen mot en oberoende källändring med samma sex omskrivningar, inklusive sektionsbyte, symboler och relokeringar. Testet kör inte hela synten och jämför inte ljudbuffertar.
 
 #### Separat ljudjämförelse på Windows
 
@@ -939,6 +941,52 @@ Efter utfyllnaden behöver 3DNow! bland annat `FEMMS`, `PI2FD`, `PFADD`,
 `PFMUL`, `PFSUB`, `PFSUBR` och `PREFETCH`. I de 18 AVX2-filerna finns
 även bland annat `VEXTRACTI128`, `VPMADDWD`, `VPERMQ` och `VZEROUPPER`.
 Den fullständiga filfördelningen med första källrad finns i `build/corpus38.tsv`.
+
+## Fas 40 – lokal storleksoptimering
+
+Kör förberedelsen i fas 38 och ange `AGM_CORPUS` i samma PowerShell-session.
+Med lokala 4klang-filer och `AGM_CRINKLER` från fas 35 körs även de separata
+Win32-testerna. Endast projektets egna betrodda program körs med Crinkler.
+
+```powershell
+./gradlew.bat test nativeTest optionalTest
+python -I ./scripts/benchmark-summary.py
+```
+
+`scripts/baseline39.tsv` låser de 33 filnamnen och ursprungsstorlekarna.
+`build/benchmark40.md` summerar resultaten per fil, regel och projekt.
+`build/corpus38.tsv` visar även orsaker till överhoppade ändringar och
+verifieringsstatus för båda körningarna. Den strikta körningen förblev på
+34 607 byte. Med `--relocatable-code` och bevarad källstruktur blev det
+34 595 byte. Besparingen är villkorad av kontraktet för flyttbar kod.
+Helprogrammens status är fortfarande `INCONCLUSIVE`. Med både `--strict`
+och `--relocatable-code` blockerar en sådan status sparning av ändringar.
+
+| Win64-fil | Före | Efter | Regel |
+|---|---:|---:|---|
+| funcAdd.asm | 224 | 223 | zero32 |
+| funcFactorial.asm | 157 | 156 | zero32 |
+| uppercase.asm | 133 | 126 | reuse-value |
+| 08-monte-carlo-pi.asm | 337 | 334 | zero32 |
+
+- `zero32` använder att en skrivning till ett 32-bitarsregister nollställer
+  den övre halvan i 64-bitarsläge. Z3 jämför registren och flaggorna för
+  båda XOR-formerna. R8–R15 kräver fortfarande REX.
+- `reuse-value` kopierar en identisk konstant eller symboladress mellan
+  lika breda register vid två intilliggande MOV utan mellanliggande etikett.
+  Dataobjekten behåller sina adresser och sin identitet.
+- `symbol-add` kombinerar MOV och ADD genom att räkna in konstanten i en
+  Win32-relokering modulo 2³². Nästa instruktion måste skriva över alla
+  aritmetiska flaggor utan att läsa dem eller kunna ge fel.
+- `known-branch`, `block-order` och `branch-tail` utnyttjar kända flaggor,
+  flyttar slutna block och delar identiska avslutningar. De tillför inga
+  anrop eller stackramar. Strukturella ändringar kan kräva `expanded`.
+
+Sökningen prioriterar uppskattade besparingar. NASM mäter hela modulen efter
+varje prov, inklusive justering och hoppavstånd. Diagnostiken skiljer mellan
+motexempel, oavgjorda bevis, skyddad källa och utebliven nettovinst.
+För 4klang gäller kommandona ovan för Win32. Win64 stöder kontraktet för
+flyttbar kod utan de extra Win32-villkoren för minne, returflaggor och x87.
 
 ## Verifiering
 

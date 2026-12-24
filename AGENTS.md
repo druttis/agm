@@ -501,7 +501,7 @@ Fas 38 jämför alla 94 filer efter expansion. 15 når även ett validerat träd
 matchande objektfil och strikt förhandsgranskning. Se [INSTRUCTIONS.md](INSTRUCTIONS.md)
 för körning och resultat. De återstående 79 filerna är inte godkända för optimering.
 
-### Fas 39 – Återstående hinder från fas 38
+### Fas 39 – Återstående hinder från fas 38 (klar, 7 av 7)
 
 - [x] Tubiform (2 filer). Modellera `INT`, segmentregister och övriga 16-bitarsformer. Jämför båda varianterna från AST och skydda självmodifierande kod och läsningar ur kodsektionen.
 - [x] x64-NASM-Practice (7 filer). Hantera `PUSHF`, fristående `REP`, `FSTENV`, `FSTCW`, `FCOM`, operandlös `FDIV` och hopp till `$$`. Kontrollera flaggor, stack och x87-status.
@@ -515,9 +515,53 @@ Fas 39 täcker de ursprungliga hindren ovan. 35 av 94 filer matchar NASM från
 ett validerat träd. 33 klarar strikt förhandsgranskning. Se [INSTRUCTIONS.md](INSTRUCTIONS.md)
 för benchmark och inventeringen av AVX2 och 3DNow!.
 
-#### Fortsatt kompatibilitet efter fas 39
+### Separat uppföljning – fortsatt NASM-kompatibilitet efter fas 39
 
 - [ ] Modellera positionsberoende `TIMES` i libjpeg-turbos utfyllnadsmakron. Kontrollera byte och symbolvärden för de 36 i386-filer som stannar där.
 - [ ] Utöka AVX2-stödet för de 12 filer som nu stannar på vektorinstruktioner. Kontrollera också de sex som först behöver positionsuttrycken.
 - [ ] Modellera 3DNow! som separat tillägg med MMX- och x87-effekter för de tre berörda i386-filerna.
 - [ ] Komplettera `PREFETCHNTA`, `PMOVMSKB` och `MOVNTDQ` för tio SSE2-filer samt `CPUID` och `XGETBV` för processoridentifiering.
+
+### Fas 40 – Jakten på varje byte
+
+Målet är att komma under 34 607 byte för samma 33 filer som i fas 39 och under
+3 911 byte för det separata 4klang-testet med samma minnes- och flaggvillkor.
+Mät kod och initialiserade data före länkning. Behåll kraven på korrekthet och
+redovisa nytillkomna filer separat så att jämförelsen förblir rättvis.
+
+#### 40.1 – Analysera missade optimeringar
+
+- [x] Rapportera regel, källplats och orsak för varje förkastad kandidat. Skilj saknade bevis från motexempel och utebliven storleksvinst.
+- [x] Identifiera onödigt konservativa begränsningar och testa när de kan lättas utan att ändra observerbart beteende.
+- [x] Rangordna möjligheterna efter uppskattad besparing och jämför uppskattningen med provassemblerade byte.
+
+#### 40.2 – Kortare instruktionssekvenser
+
+- [x] Pröva kortare instruktionsekvivalenter, implicita operander och kända flaggvärden.
+- [x] Välj register som ger kortare kodning och återanvänd kända registervärden och konstanter. Kontrollera delregister, livlighet och anropskonventioner.
+- [x] Testa varje regel med säkra fall och motfall. Kräv bevis för ändringar i strikt läge och kontrollera att upprepade pass når ett stabilt resultat.
+
+#### 40.3 – Strukturell optimering
+
+- [x] Dela gemensamma kodsekvenser och räkna in kostnaden för nya hopp, anrop, returer och stackåtkomster.
+- [x] Pröva alternativa blockordningar och mät hela modulen med ändrade hoppavstånd, förskjutningar och justeringar.
+- [x] Återanvänd data och konstanter när adresser, skrivningar, relokeringar och externa referenser tillåter det.
+
+#### 40.4 – Kontinuerliga benchmarks
+
+- [x] Kör `test`, `nativeTest` och `optionalTest` med alla 94 filer och båda 4klang-konfigurationerna efter varje ny regel.
+- [x] Redovisa byte före och efter per regel, fil och projekt. Skilj mindre, större, oförändrade och omätbara fall. Kontrollera nettovinsten för den valda kombinationen.
+- [x] Mät även färdiga Crinkler-filer för betrodda, körbara testfall med identiska länkarinställningar. Redovisa dessa resultat separat från objektstorleken.
+- [x] Uppdatera [README.md](README.md) med uppmätta resultat, verifieringsstatus och instruktioner för att upprepa mätningen.
+
+Fas 40 gav 34 595 byte med lokala bevis och uttryckligt kontrakt för flyttbar kod.
+Strikt läge behöll samtliga 34 607 byte. Fyra filer blev mindre i den lokala
+körningen, 29 var oförändrade och ingen växte. De två 4klang-varianterna gav
+3 905 byte vardera med samma villkor som i fas 29. Helprogramsverifieringen
+är oavgjord. Testerna kördes i omgångar efter regelgrupperna. Se
+[README.md](README.md) och [INSTRUCTIONS.md](INSTRUCTIONS.md) för mätvillkor.
+
+### Fas 41 – Crinkler-styrd optimering
+
+- [ ] Pröva alternativa instruktionsordningar, registerval och placeringar av kod och data som ger fler återkommande bytesekvenser.
+- [ ] Rangordna kandidater med kompressionsmodellen och provlänka de mest lovande med Crinkler. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.

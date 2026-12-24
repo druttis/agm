@@ -8,19 +8,31 @@ AGM läser, analyserar, optimerar och genererar x86-assembler för 16, 32 och 64
 
 ### Hur mycket mindre blir verkliga NASM-projekt?
 
-I testet med 94 externa filer klarade 33 en strikt förhandsgranskning med `--goal size` och bevarad källstruktur. **0 blev mindre, 33 förblev oförändrade och 0 blev större.** Tabellen summerar kod och initialiserade data före länkning för de filer som kunde mätas.
+**4 av 33 mätbara filer blev mindre, 29 var oförändrade och ingen växte** med `--goal size --relocatable-code`. De lokala bevisen förutsätter att ingångarna är symboliska och att programmet varken läser kodbyte eller förlitar sig på kodens placering. Med `--strict` behöll AGM alla 33 originalen eftersom helprogramsverifieringen gav `INCONCLUSIVE`.
 
-| Projekt | Mätta filer | Före (byte) | Efter (byte) | Sparat |
-|---|---:|---:|---:|---:|
-| Fluxerator | 2 av 2 | 5 517 | 5 517 | 0 |
-| x64-NASM-Practice | 20 av 20 | 5 186 | 5 186 | 0 |
-| libjpeg-turbo | 11 av 70 | 23 904 | 23 904 | 0 |
-| Tubiform | 0 av 2 | – | – | – |
-| **Totalt** | **33 av 94** | **34 607** | **34 607** | **0** |
+Tabellen visar kod och initialiserade data i byte före länkning. Båda körningarna bevarade källstrukturen.
 
-Helprogramsverifieringen gav `INCONCLUSIVE` för alla 33. Av de övriga 61 stoppades 59 i parsern. Båda Tubiform-filerna återgenererades byteidentiskt men NASM:s förskjutningsvarningar stoppade strikt förhandsgranskning.
+| Projekt | Mätta filer | Original | Strikt | Lokalt | Sparat lokalt |
+|---|---:|---:|---:|---:|---:|
+| Fluxerator | 2 av 2 | 5 517 | 5 517 | 5 517 | 0 |
+| x64-NASM-Practice | 20 av 20 | 5 186 | 5 186 | 5 174 | 12 |
+| libjpeg-turbo | 11 av 70 | 23 904 | 23 904 | 23 904 | 0 |
+| Tubiform | 0 av 2 | – | – | – | – |
+| **Totalt** | **33 av 94** | **34 607** | **34 607** | **34 595** | **12** |
 
-I ett separat Win32-test med expanderad **4klang** minskade AGM kod och data från **3 921 till 3 919 byte** genom att ta bort ett hopp. Med läsbara minnesord och villkoret att anroparen får ignorera returflaggorna kunde AGM dessutom smalna av fyra `TEST` och nå **3 911 byte (−10 byte, −0,26 %)**. Bevisen gäller de lokala ändringarna. Verifieringen av hela modulen är oavgjord.
+I `uppercase.asm` sparade AGM 7 byte genom att kopiera adressen från RSI till RDI i stället för att läsa in samma adress två gånger. Fem kortare nollställningar sparade ytterligare 5 byte i tre filer. Av de 61 omätbara filerna stoppades 59 i parsern. Båda Tubiform-filerna återgenererades byteidentiskt men NASM:s förskjutningsvarningar stoppade strikt förhandsgranskning.
+
+### 4klang för Win32
+
+I ett separat test med expanderad kod minskade AGM **3 921 till 3 905 byte (−16 byte, −0,41 %)**. Resultatet var detsamma med och utan `USE_SECTIONS`.
+
+| Ändring | Sparat | Kvar |
+|---|---:|---:|
+| Lägg en konstant i symbolreferensen när nästa instruktion skriver över flaggorna | 6 B | 3 915 B |
+| Ta bort ett hopp till nästa instruktion | 2 B | 3 913 B |
+| Smalna av fyra `TEST` med extra minnes- och flaggvillkor | 8 B | 3 905 B |
+
+De sista 8 byten kräver att orden kan läsas utan observerbara sidoeffekter och att anroparen får ignorera aritmetiska returflaggor. Båda objektfilerna matchade en oberoende källändring. Helprogramsverifieringen är oavgjord. [Mätvillkor och körinstruktioner](INSTRUCTIONS.md#fas-40--lokal-storleksoptimering) finns i utvecklingsguiden.
 
 ### Mindre maskinkod kan ge en större packad fil
 

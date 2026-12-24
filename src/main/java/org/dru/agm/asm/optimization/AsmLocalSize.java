@@ -23,7 +23,20 @@ public final class AsmLocalSize {
     }
 
     public record Trial(String rule, AsmInstructionNode at, AsmVerification.Verdict verdict,
-                        String reason, AsmProgramNode candidate) {}
+                        String reason, AsmProgramNode candidate) {
+        /** Approximate instruction bytes before branch relaxation and padding. */
+        public int estimatedSaving() {
+            return switch (rule) {
+                case "reuse-value" -> at.operands().getLast() instanceof AsmSymbolReference
+                        && ((AsmRegister) at.operands().getFirst()).size() == AsmOperandSize.QWORD ? 7 : 3;
+                case "zero32" -> 1;
+                case "symbol-add" -> 6;
+                case "fxch-pair" -> 4;
+                case "shared-tail", "test-byte", "fallthrough", "self-move", "known-branch", "block-order", "branch-tail" -> 2;
+                default -> 0;
+            };
+        }
+    }
 
     private final AsmProgramNode program;
     private final AsmControlFlow graph;
@@ -44,7 +57,7 @@ public final class AsmLocalSize {
 
     public static List<Trial> analyze(final AsmProgramNode program, final Contract contract) {
         final var search = new AsmLocalSize(program, contract);
-        if (program.target().mode() != AsmMode.BITS32 || search.graph.sites().isEmpty()) return List.of();
+        if (program.target().mode() == AsmMode.BITS16 || search.graph.sites().isEmpty()) return List.of();
         final var code = new HashSet<AsmSymbol>();
         for (final var section : program.sections())
             if (section.section().flags().contains(AsmSectionFlag.EXECUTE))
@@ -69,18 +82,44 @@ public final class AsmLocalSize {
                     "Requires flat unambiguous code without observable bytes or interior addresses", program));
         }
         for (final var section : program.sections())
-            if (section.section().flags().contains(AsmSectionFlag.EXECUTE)) search.scan(section);
+            if (section.section().flags().contains(AsmSectionFlag.EXECUTE)) search.scan(section, code);
+        search.trials.sort(Comparator.comparingInt(Trial::estimatedSaving).reversed());
         return List.copyOf(search.trials);
     }
 
-    private void scan(final AsmSectionNode section) {
+    private void scan(final AsmSectionNode section, final Set<AsmSymbol> code) {
         final var nodes = section.children();
         record Step(AsmOpcode opcode, List<AsmOperand> operands) {}
         final var tails = new HashMap<List<Step>, AsmSymbol>();
         for (int i = 0; i < nodes.size(); i++) {
             if (!(nodes.get(i) instanceof AsmInstructionNode n)) continue;
+            reuseValue(section, i, n);
+            if ((n.opcode() == JMP || AsmBranchOptimizer.inverse(n.opcode()) != null)
+                    && n.operands().getFirst() instanceof AsmSymbolReference ref && ref.addend() == 0)
+                branches(section, i, n, ref.symbol());
+            if (program.target().mode() == AsmMode.BITS64) {
+                narrowZero(section, i, n);
+                continue;
+            }
             final int p = positions.get(n);
             final var site = graph.sites().get(p);
+            if (n.opcode() == MOV && n.operands().getFirst() instanceof AsmRegister dst
+                    && dst.size() == AsmOperandSize.DWORD && dst != AsmRegister.ESP
+                    && n.operands().getLast() instanceof AsmSymbolReference ref
+                    && i + 1 < nodes.size() && nodes.get(i + 1) instanceof AsmInstructionNode add
+                    && add.opcode() == ADD && add.operands().getFirst() == dst
+                    && add.operands().getLast() instanceof AsmImmediate k) {
+                // Both COFF DIR32 and ADD compute modulo 2^32. No entry between instructions.
+                if (code.contains(ref.symbol())) {
+                    trials.add(new Trial("symbol-add", n, INCONCLUSIVE, "Possible interior code address", program));
+                } else if (i + 2 < nodes.size() && nodes.get(i + 2) instanceof AsmInstructionNode kill
+                        && overwritesFlags(kill)) {
+                    final long offset = (int) (ref.addend() + k.value());
+                    accept("symbol-add", section, i, 2, new AsmInstructionNode(MOV, dst,
+                            new AsmSymbolReference(ref.symbol(), offset)), "DIR32 addend, flags overwritten before use");
+                } else trials.add(new Trial("symbol-add", n, INCONCLUSIVE,
+                        "Flags may be observed before an unconditional overwrite", program));
+            }
             if (AsmPeepholeVisitor.redundantMove(n, AsmMode.BITS32))
                 accept("self-move", section, i, 1, null, "Identical register lanes");
             if (n.opcode() == JMP && site.adjacentNext() && Integer.valueOf(p + 1).equals(site.target())
@@ -108,6 +147,61 @@ public final class AsmLocalSize {
                     tails.putIfAbsent(List.copyOf(key), label.symbol());
             }
         }
+    }
+
+    private void branches(final AsmSectionNode section, final int i, final AsmInstructionNode jump,
+                          final AsmSymbol target) {
+        final var nodes = section.children();
+        final boolean conditional = jump.opcode() != JMP;
+        if (conditional && i > 0) {
+            final var taken = AsmBranchOptimizer.known(nodes.get(i - 1), jump.opcode());
+            if (taken != null) {
+                accept("known-branch", section, i, 1, taken ? new AsmInstructionNode(JMP, jump.operands()) : null,
+                        "Adjacent flag definition forces branch " + taken);
+                return;
+            }
+        }
+        if (i + 1 >= nodes.size() || conditional != (nodes.get(i + 1) instanceof AsmInstructionNode)) return;
+        final var changed = new ArrayList<>(nodes);
+        if (conditional ? AsmBranchOptimizer.mergeTail(changed, i, target)
+                : AsmBranchOptimizer.reorder(changed, i, target))
+            record(conditional ? "branch-tail" : "block-order", section, changed, jump,
+                    "Closed RET blocks preserve all symbolic entries and stack operations");
+    }
+
+    // A label, call or any intervening instruction ends the proof window.
+    private void reuseValue(final AsmSectionNode section, final int i, final AsmInstructionNode n) {
+        if (i == 0 || n.opcode() != MOV || !(n.operands().getFirst() instanceof AsmRegister dst)
+                || dst.size().bits() < 32 || !(n.operands().getLast() instanceof AsmImmediate
+                || n.operands().getLast() instanceof AsmSymbolReference)
+                || !(section.children().get(i - 1) instanceof AsmInstructionNode previous)
+                || previous.opcode() != MOV || !(previous.operands().getFirst() instanceof AsmRegister src)
+                || src.size() != dst.size() || src == dst || !previous.operands().getLast().equals(n.operands().getLast()))
+            return;
+        accept("reuse-value", section, i, 1, new AsmInstructionNode(MOV, dst, src),
+                "Adjacent equal literal or relocation, same width and unchanged flags");
+    }
+
+    private void narrowZero(final AsmSectionNode section, final int i, final AsmInstructionNode n) {
+        if (n.opcode() != XOR || !(n.operands().getFirst() instanceof AsmRegister dst)
+                || dst.size() != AsmOperandSize.QWORD || dst != n.operands().getLast()) return;
+        if (dst.index() >= 8) {
+            trials.add(new Trial("zero32", n, INCONCLUSIVE, "Extended register still requires REX", program));
+            return;
+        }
+        final var low = AsmRegister.valueOf("E" + dst.name().substring(1));
+        final var replacement = new AsmInstructionNode(XOR, low, low);
+        final var proof = AsmVerification.check(fragment(List.of(n)), fragment(List.of(replacement)),
+                new AsmFlow.Limits(4, 2));
+        if (proof.verdict() == PROVED)
+            accept("zero32", section, i, 1, replacement, "Z3: same flags and implicit zero extension");
+        else trials.add(new Trial("zero32", n, proof.verdict(), proof.reason(), program));
+    }
+
+    private boolean overwritesFlags(final AsmInstructionNode node) {
+        final var e = AsmEffects.analyze(node, program.target());
+        return !e.mayTrap() && e.flow() == AsmEffects.Flow.NEXT && e.flagsRead().isEmpty()
+                && e.flagsWritten().containsAll(AsmEffects.ARITHMETIC);
     }
 
     private void test(final AsmSectionNode section, final int i, final AsmMemory m, final int mask,
@@ -168,6 +262,11 @@ public final class AsmLocalSize {
         final var at = (AsmInstructionNode) children.get(index);
         children.subList(index, index + count).clear();
         if (replacement != null) children.add(index, replacement);
+        record(rule, section, children, at, reason);
+    }
+
+    private void record(final String rule, final AsmSectionNode section, final List<AsmNode> children,
+                        final AsmInstructionNode at, final String reason) {
         final var sections = new ArrayList<>(program.sections());
         sections.set(sections.indexOf(section), section.withChildren(children));
         trials.add(new Trial(rule, at, PROVED, reason, program.withSections(sections)));

@@ -80,7 +80,7 @@ class AsmCorpusTest {
         final var root = Path.of(System.getenv("AGM_CORPUS")).toAbsolutePath().normalize();
         final var rows = new ArrayList<String>();
         rows.add("source\tNASM\twarningsAsErrors\tsourceBytes\tpreprocess\texpansionObject\tparseAndValidate\tastObject\tpreview\tverification\tpayload\tfirstIssue");
-        rows.set(0, rows.getFirst() + "\trawBytes\tdeflateBytes\tsavedBytes\tmodelBits");
+        rows.set(0, rows.getFirst() + "\trawBytes\tdeflateBytes\tsavedBytes\tmodelBits\tlocalBytes\tlocalRules\tlocalVerification\tlocalRejected\tstrictReason");
         int preview = 0;
         for (final var line : Files.readAllLines(Path.of("scripts/corpus38.txt"))) {
             if (line.startsWith("#")) continue;
@@ -105,7 +105,7 @@ class AsmCorpusTest {
             if (name.startsWith("fluxerator/")) includes.add(root);
             final var options = new AsmPreprocessorVisitor.Options(defines, includes);
             final var target = new AsmTarget(mode, EnumSet.allOf(AsmFeature.class));
-            final var row = new String[16];
+            final var row = new String[21];
             Arrays.fill(row, "-");
             row[0] = name;
             row[1] = assemble(input, original, format, options, false);
@@ -140,7 +140,18 @@ class AsmCorpusTest {
                 row[10] = report.before().bytes() + " -> " + report.after().bytes();
                 if (!row[7].equals("OK")) row[11] = "AST object mismatch";
                 if (!report.diff().isEmpty()) assertEquals("PROVED", row[9], name);
+                row[20] = report.verification().reason();
                 preview++;
+                final var local = new AsmFileOptimizer(target, format, options, AsmSourceOptimizer.Output.PRESERVE,
+                        AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, new AsmLocalSize.Contract(false, false, -1));
+                final var measured = local.preview(input, null);
+                assertEquals(raw.length, measured.before().bytes(), name);
+                assertTrue(measured.after().bytes() <= raw.length, name);
+                row[16] = Long.toString(measured.after().bytes());
+                row[17] = String.join(", ", measured.details().stream().filter(d -> d.contains(" total saved ")).toList());
+                row[18] = measured.verification().verdict().name();
+                row[19] = String.join(" | ", measured.skipped().stream()
+                        .map(s -> s.span().file() + ":" + s.span().line() + " " + s.reason()).toList());
             } catch (final IllegalArgumentException | IllegalStateException | IOException e) {
                 row[11] = e.getMessage().strip().lines().limit(2).reduce("", (a, b) -> a + " " + b).strip();
             }
@@ -152,6 +163,7 @@ class AsmCorpusTest {
         assertTrue(preview >= 33, "Preview regression: " + preview);
         for (final var line : rows.subList(1, rows.size())) {
             final var fields = line.split("\t");
+            if (!fields[8].equals("-")) assertNotEquals("-", fields[16], line);
             if (fields[6].equals("OK") || !fields[0].startsWith("libjpeg-turbo/"))
                 assertEquals("OK", fields[7], fields[0]);
         }

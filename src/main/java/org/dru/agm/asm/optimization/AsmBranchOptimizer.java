@@ -65,7 +65,7 @@ public final class AsmBranchOptimizer extends AsmRewriterVisitor<Void> {
         return node.withChildren(scan(node.children()));
     }
 
-    private static AsmOpcode inverse(final AsmOpcode op) {
+    static AsmOpcode inverse(final AsmOpcode op) {
         return switch (op) {
             case JE, JZ -> JNE;
             case JNE, JNZ -> JE;
@@ -95,7 +95,7 @@ public final class AsmBranchOptimizer extends AsmRewriterVisitor<Void> {
         return op == JE || op == JZ || op == JNE || op == JNZ;
     }
 
-    private static Boolean known(final AsmNode previous, final AsmOpcode op) {
+    static Boolean known(final AsmNode previous, final AsmOpcode op) {
         if (!(previous instanceof AsmInstructionNode p))
             return null;
         if (p.opcode() == CLC || p.opcode() == STC) {
@@ -205,13 +205,13 @@ public final class AsmBranchOptimizer extends AsmRewriterVisitor<Void> {
         for (int i = start; i < nodes.size() && nodes.get(i) instanceof AsmInstructionNode n; i++) {
             if (n.opcode() == RET)
                 return i + 1;
-            if (n.opcode() == JMP || n.opcode() == CALL || inverse(n.opcode()) != null)
+            if (n.opcode() == JMP || n.opcode() == CALL || n.opcode().countedLoop() || inverse(n.opcode()) != null)
                 break;
         }
         return -1;
     }
 
-    private static boolean reorder(final List<AsmNode> nodes, final int i, final AsmSymbol dest) {
+    static boolean reorder(final List<AsmNode> nodes, final int i, final AsmSymbol dest) {
         if (i + 1 >= nodes.size() || !(nodes.get(i + 1) instanceof AsmLabelNode))
             return false;
         final int middle = end(nodes, i + 2);
@@ -225,7 +225,7 @@ public final class AsmBranchOptimizer extends AsmRewriterVisitor<Void> {
         return true;
     }
 
-    private static boolean mergeTail(final List<AsmNode> nodes, final int i, final AsmSymbol dest) {
+    static boolean mergeTail(final List<AsmNode> nodes, final int i, final AsmSymbol dest) {
         final int middle = end(nodes, i + 1);
         if (middle < 0 || middle >= nodes.size() || !label(nodes.get(middle), dest))
             return false;

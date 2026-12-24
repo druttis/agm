@@ -30,6 +30,78 @@ class AsmLocalSizeTest {
     }
 
     @Test
+    void foldSymbolOnlyBeforeFullFlagOverwrite() {
+        final var pair = "section .data\nd: dd 0\nsection .text\nmov edi,d\nadd edi,4104\n";
+        final var accepted = trial(pair + "sub edi,eax\nret", STRICT);
+        assertEquals(PROVED, accepted.verdict());
+        assertEquals(INCONCLUSIVE, trial("start: mov eax,start\nadd eax,1\nsub edx,ecx\nret", STRICT).verdict());
+        assertTrue(AsmLocalSize.analyze(accepted.candidate(), STRICT).isEmpty());
+        for (final var stop : List.of("ret", "adc eax,1", "sub eax,[edx]", "inc eax", "entry: sub edi,eax"))
+            assertEquals(INCONCLUSIVE, trial(pair + stop, STRICT).verdict(), stop);
+    }
+
+    @Test
+    void reuseOnlyAdjacentIdenticalValues() {
+        final var pair = "mov eax,42\nmov ebx,42\nret";
+        assertEquals("reuse-value", trial(pair, STRICT).rule());
+        for (final var gap : List.of("label:", "mov al,3", "call eax", "inc eax"))
+            assertTrue(AsmLocalSize.analyze(parse(pair.replace("mov ebx", gap + "\nmov ebx")), STRICT).isEmpty());
+        assertTrue(AsmLocalSize.analyze(parse("mov eax,42\nmov bx,42\nret"), STRICT).isEmpty());
+        assertTrue(AsmLocalSize.analyze(parse("mov eax,d\nmov ebx,d+1\nret\nsection .data\nd: dd 0"), STRICT).isEmpty());
+    }
+
+    @Test
+    @Tag("native")
+    void localWin64(@TempDir final Path dir) throws Exception {
+        final var input = Files.writeString(dir.resolve("input.asm"),
+                "global main\nmain:\nmov rsi,d\nmov rdi,d\nxor rax,rax\nret\nsection .data\nd: dd 0\n");
+        final var job = new AsmFileOptimizer(new AsmTarget(AsmMode.BITS64, Set.of()), AsmNasmFormat.WIN64,
+                new AsmPreprocessorVisitor.Options(Map.of(), List.of()), AsmSourceOptimizer.Output.PRESERVE,
+                AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, STRICT);
+        final var out = dir.resolve("out.asm");
+        final var report = job.save(input, out);
+        assertEquals(8, report.before().bytes() - report.after().bytes(), report::summary);
+        assertEquals("", job.preview(out, null).diff());
+        final var strict = new AsmFileOptimizer(job.target(), job.format(), job.options(), job.output(),
+                job.goal(), job.cpu(), STRICT, true);
+        assertThrows(java.io.IOException.class, () -> strict.save(input, out));
+        Files.writeString(input, "xor r8,r8\nxor rax,rcx\nret");
+        assertEquals("", job.preview(input, null).diff());
+    }
+
+    @Test
+    void knownFlagsAndClosedBlocks() {
+        final var known = "xor eax,eax\njnz other\nret\nother: nop\nret";
+        assertEquals("known-branch", trial(known, STRICT).rule());
+        for (final var source : List.of(known.replace("xor eax,eax", "xor eax,ebx"),
+                known.replace("jnz", "entry: jnz"), "jmp hot\ncold: nop\nhot: ret",
+                "jmp hot\ncold: loop hot\nret\nhot: ret"))
+            assertTrue(AsmLocalSize.analyze(parse(source), STRICT).isEmpty(), source);
+    }
+
+    @Test
+    @Tag("native")
+    void closedBlockCandidates(@TempDir final Path dir) throws Exception {
+        final var job = new AsmFileOptimizer(TARGET, AsmNasmFormat.WIN32,
+                new AsmPreprocessorVisitor.Options(Map.of(), List.of()), AsmSourceOptimizer.Output.EXPANDED,
+                AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, STRICT, true);
+        final var unsupported = Files.writeString(dir.resolve("flags.asm"), "clc\njc hot\nret\nhot: nop\nret");
+        assertThrows(java.io.IOException.class, () -> job.save(unsupported, dir.resolve("blocked.asm")));
+        assertFalse(Files.exists(dir.resolve("blocked.asm")));
+        for (final var entry : Map.of("block-order", "jmp hot\ncold: mov eax,3\nret\nhot: mov eax,1\nret",
+                "branch-tail", "jz hot\ninc eax\nmov ebx,3\nret\nhot: mov ebx,3\nret",
+                "known-branch", "xor eax,eax\njc hot\nret\nhot: nop\nret").entrySet()) {
+            final var in = Files.writeString(dir.resolve("in.asm"), entry.getValue());
+            final var out = dir.resolve("out.asm");
+            final var report = job.save(in, out);
+            assertEquals(PROVED, report.verification().verdict());
+            assertTrue(report.after().bytes() < report.before().bytes(), report::summary);
+            assertTrue(report.details().stream().anyMatch(s -> s.startsWith(entry.getKey() + " total saved")));
+            assertEquals("", job.preview(out, null).diff());
+        }
+    }
+
+    @Test
     void unknownCallsAndFixedAddresses() {
         assertEquals(PROVED, trial("call eax\nmov ebx,ebx\nret", STRICT).verdict());
         assertEquals(COUNTEREXAMPLE, trial("test word [esi-2],16384\ncall eax\nret", RAM).verdict());

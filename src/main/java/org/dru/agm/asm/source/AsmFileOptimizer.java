@@ -32,9 +32,10 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
 
     public AsmFileOptimizer {
         goal.requireObjectGoal();
-        if (localSize != null && (goal != AsmOptimizationGoal.SIZE || format != AsmNasmFormat.WIN32
-                || target.mode() != AsmMode.BITS32))
-            throw new IllegalArgumentException("Local size proofs require --goal size and 32-bit Win32");
+        if (localSize != null && (goal != AsmOptimizationGoal.SIZE || format == AsmNasmFormat.BIN
+                || format == AsmNasmFormat.WIN64 && (localSize.readableWords()
+                || localSize.volatileReturnFlags() || localSize.x87Depth() >= 0)))
+            throw new IllegalArgumentException("Local SIZE requires COFF. Extra memory, flag and x87 contracts require Win32");
         Objects.requireNonNull(target);
         Objects.requireNonNull(options);
         Objects.requireNonNull(output);

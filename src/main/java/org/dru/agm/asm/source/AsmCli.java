@@ -21,7 +21,7 @@ public final class AsmCli {
                 --goal size|speed|balanced
                 --cpu skylake|zen5
                 --strict                    require whole-program proof before saving changed bytes
-                --relocatable-code          verified local SIZE search, Win32, symbolic entries only
+                --relocatable-code          local SIZE, Win32/Win64, symbolic entries and no code inspection
                 --readable-test-words       ordinary stable nonwrapping RAM, no faults or MMIO
                 --volatile-return-flags     no caller observes arithmetic flags on return
                 --x87-depth 0..8            valid x87 slots, masked exceptions, status unobserved

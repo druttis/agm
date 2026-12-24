@@ -40,10 +40,11 @@ final class AsmSourceSizeSearch {
         }
         search:
         while (attempts < LIMIT) {
-            skipped.clear();
+            // Retain diagnostics across rounds, including superseded candidates.
             for (final var trial : AsmLocalSize.analyze(parsed.program(), job.localSize())) {
                 final var line = parsed.origins().get(trial.at());
                 String reason = trial.rule() + " " + trial.verdict() + " " + trial.reason();
+                reason += ", estimated saving " + trial.estimatedSaving() + " bytes";
                 if (trial.verdict() == Verdict.PROVED) {
                     final var rendered = AsmSourceOptimizer.render(file, job.options(), job.target(), job.format(),
                             job.output(), parsed, trial.candidate());
@@ -51,7 +52,11 @@ final class AsmSourceSizeSearch {
                         reason += ", protected or ambiguous source";
                     } else {
                         final var next = rendered.file().get();
-                        if (++attempts > LIMIT) break search;
+                        if (attempts == LIMIT) {
+                            skipped.add(new Skip(line.origin(), reason + ", trial budget exhausted", line.trace()));
+                            break search;
+                        }
+                        attempts++;
                         try {
                             final var check = AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(next, job.options()),
                                     job.target());
@@ -74,14 +79,15 @@ final class AsmSourceSizeSearch {
                                 current = measured;
                                 continue search;
                             }
-                            reason += ", no net saving";
+                            reason += ", no net saving, measured delta " + delta + " bytes";
                         } catch (final IOException | IllegalArgumentException invalid) {
                             if (Thread.currentThread().isInterrupted()) throw new IOException(invalid);
                             reason += ", rejected " + invalid.getMessage();
                         }
                     }
                 }
-                skipped.add(new Skip(line.origin(), reason, line.trace()));
+                final var rejection = new Skip(line.origin(), reason, line.trace());
+                if (!skipped.contains(rejection)) skipped.add(rejection);
             }
             break;
         }
