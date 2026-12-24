@@ -606,9 +606,9 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 48 – NASM-kompatibilitet för återstående 61 referensfiler
 
-- [ ] Klassificera första hindret för strikt mätning per fil i fas 42:s referensgrupp. Skilj syntax, expansion, objektavvikelser och verifieringsbegränsningar åt.
-- [ ] Åtgärda varje felgrupp med minimala regressionstester och jämför återgenererade objekt med NASM.
-- [ ] Kör hela gruppen om 94 filer och redovisa täckning per steg. Behåll den ursprungliga gruppen om 33 filer som separat jämförelse i README.md.
+- [x] Klassificera första hindret för strikt mätning per fil i fas 42:s referensgrupp. Skilj syntax, expansion, objektavvikelser och verifieringsbegränsningar åt.
+- [x] Åtgärda varje felgrupp med minimala regressionstester och jämför återgenererade objekt med NASM.
+- [x] Kör hela gruppen om 94 filer och redovisa täckning per steg. Behåll den ursprungliga gruppen om 33 filer som separat jämförelse i README.md.
 
 ### Fas 49 – Batchoptimering av projekt med flera ASM-filer
 

@@ -927,7 +927,7 @@ Operandlös `FDIV` skrivs som `FDIVP ST1, ST0`. Optimeraren avstår från
 omskrivning när modulen innehåller de nya formerna med ofullständig
 exekveringsmodell. Alla 33 förhandsgranskningar behöll originalet.
 
-### Återstående första hinder i libjpeg-turbo
+### Första hinder i libjpeg-turbo före fas 48
 
 | Grupp | Antal | Första hinder |
 |---|---:|---|
@@ -940,7 +940,7 @@ De 36 i386-filerna omfattar sex AVX2-filer och alla tre 3DNow!-filer.
 Efter utfyllnaden behöver 3DNow! bland annat `FEMMS`, `PI2FD`, `PFADD`,
 `PFMUL`, `PFSUB`, `PFSUBR` och `PREFETCH`. I de 18 AVX2-filerna finns
 även bland annat `VEXTRACTI128`, `VPMADDWD`, `VPERMQ` och `VZEROUPPER`.
-Den fullständiga filfördelningen med första källrad finns i `build/corpus38.tsv`.
+Den ursprungliga filfördelningen med första källrad finns i [baseline48.tsv](scripts/baseline48.tsv).
 
 ## Fas 40 – lokal storleksoptimering
 
@@ -1251,6 +1251,53 @@ i fas 46. Ange `AGM_CRINKLER` enligt fas 35 och kör följande kommando.
 
 Raderna med `Phase47` visar söktid i nanosekunder inklusive verifiering,
 byggen och körningar. JUnit använder temporära kataloger som tas bort efter testet.
+
+## Fas 48 – NASM-kompatibilitet
+
+[De 61 tidigare blockerade filerna](scripts/baseline48.tsv) hade 36 första fel i positionsberoende
+`TIMES`, 23 i instruktionsformer och två i NASM:s kontroll av förskjutningar.
+Ingen stoppades först av expansion, objektjämförelse eller symbolisk verifiering.
+Verifieringen sker efter provassembleringen och kan vara oavgjord även när alla byte stämmer.
+
+| Steg | Ursprungliga 33 | Övriga 61 | Alla 94 |
+|---|---:|---:|---:|
+| NASM med ordinarie varningar | 33 | 61 | 94 |
+| NASM med `-Werror -Wno-error=label-orphan` på original | 15 | 59 | 74 |
+| Byteidentisk källtext | 33 | 61 | 94 |
+| Expansion och matchande objekt | 33 | 61 | 94 |
+| Parsning och validering | 33 | 61 | 94 |
+| Matchande objekt från assemblerträdet | 33 | 61 | 94 |
+| Strikt AGM på original | 33 | 59 | 92 |
+| Strikt AGM inklusive två kontrollerade BIN-kopior | 33 | 61 | 94 |
+| Lokalt mätta objekt | 33 | 59 | 92 |
+| Bevisade helprogram | 0 | 0 | 0 |
+
+AGM tillåter sedan tidigare NASM:s varning för implicit `DEFAULT ABS` i 18 original.
+För Tubiform ger de två originalen fortfarande `number-overflow`. Testet låter NASM
+beräkna symbolvärden i en temporär BIN-fil med en tabell sist. Det kontrollerar
+hela prefixet, ersätter tvingade symboliska förskjutningar med deras signerade
+lågbyte i en separat kopia och kräver byteidentisk BIN även med varningar som fel.
+Kopiorna används bara för strikt mätning. Originalens diagnostik står i `warningsAsErrors`.
+Ingen referensfil exekveras. För COFF jämförs sektioner, symboler och relokeringar
+med samma normalisering som tidigare.
+
+`AsmTimesNode` bevarar positionsberoende byteutfyllnad tills NASM känner layouten.
+Parsern hanterar även förkortade AVX-operander, tvingad förskjutningsbredd och
+summor där NASM:s val av bas och index påverkar kodningen. De nya formerna skyddas
+mot omskrivning när exekveringsmodellen saknar stöd. Alla 94 helprogram gav
+`INCONCLUSIVE`. Storleken i strikt läge var 363 060 byte både före och efter.
+
+Kör från projektroten med NASM i PATH.
+
+```powershell
+$env:AGM_CORPUS = Join-Path $PWD '.local/corpus38'
+python -I scripts/prepare-corpus.py
+./gradlew.bat optionalTest --tests "*AsmCorpusTest.corpus"
+python -I scripts/benchmark-summary.py
+```
+
+`build/corpus38.tsv` innehåller resultat per fil. `build/benchmark48.md` visar
+täckning per steg och `build/benchmark40.md` följer samma 33 filer som i fas 39.
 
 ## Verifiering
 

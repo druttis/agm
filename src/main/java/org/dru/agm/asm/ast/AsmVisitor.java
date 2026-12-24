@@ -8,6 +8,7 @@ public interface AsmVisitor<R, D> {
     R visitBlockNode(AsmBlockNode node, D context);
     R visitLabelNode(AsmLabelNode node, D context);
     R visitDataNode(AsmDataNode node, D context);
+    R visitTimesNode(AsmTimesNode node, D context);
     R visitReserveNode(AsmReserveNode node, D context);
     R visitAlignNode(AsmAlignNode node, D context);
 }

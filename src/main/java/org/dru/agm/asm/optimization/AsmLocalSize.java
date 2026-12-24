@@ -68,7 +68,7 @@ public final class AsmLocalSize {
                 || site.node().encoding() == AsmInstructionNode.Encoding.NEAR
                 || site.node().encoding() == AsmInstructionNode.Encoding.SIGNED_BYTE
                 || site.node().operands().stream().anyMatch(o -> o instanceof AsmMemory m
-                        && (m.disp8() || m.subtract() != null)))
+                        && (m.disp8() || m.disp32() || m.splitDisplacement() || m.subtract() != null)))
                 || program.origin().isPresent() || program.sections().stream().flatMap(s -> s.children().stream())
                 .anyMatch(n -> n instanceof AsmLabelNode l && l.position() != null)
                 || search.positions.size() != search.graph.sites().size()

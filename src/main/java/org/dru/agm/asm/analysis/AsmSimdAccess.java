@@ -9,7 +9,7 @@ import java.util.*;
 
 import static org.dru.agm.asm.instruction.AsmOpcode.*;
 
-/** Bit i denotes byte i of an XMM or MMX register. Preserved bytes are not writes. */
+/** Bit i denotes byte i of an XMM, YMM or MMX register. Preserved bytes are not writes. */
 public record AsmSimdAccess(Map<AsmRegister, Integer> reads, Map<AsmRegister, Integer> writes) {
     public AsmSimdAccess {
         reads = Map.copyOf(reads);
@@ -19,7 +19,7 @@ public record AsmSimdAccess(Map<AsmRegister, Integer> reads, Map<AsmRegister, In
     private static void mark(final Map<AsmRegister, Integer> map, final AsmOperand operand, final int mask) {
         if (operand instanceof AsmRegister r && (r.family() == AsmRegisterFamily.XMM
                 || r.family() == AsmRegisterFamily.MMX))
-            map.merge(r, mask & (r.family() == AsmRegisterFamily.MMX ? 255 : 65535), (a, b) -> a | b);
+            map.merge(r, mask & (-1 >>> (32 - r.size().bytes())), (a, b) -> a | b);
     }
 
     public static AsmSimdAccess analyze(final AsmInstructionNode node, final AsmTarget target) {
@@ -31,9 +31,15 @@ public record AsmSimdAccess(Map<AsmRegister, Integer> reads, Map<AsmRegister, In
         final int low = switch (op) {
             case MOVD, MOVSS, CVTSI2SS, ADDSS, SUBSS, MULSS, DIVSS, MINSS, MAXSS, SQRTSS, COMISS, UCOMISS -> 15;
             case MOVQ, MOVSD, ADDSD, SUBSD, MULSD, DIVSD, MINSD, MAXSD, SQRTSD, COMISD, UCOMISD -> 255;
-            default -> 65535;
+            default -> -1;
         };
-        if (op == SHUFPS || op == SHUFPD || op == PSHUFD) {
+        if (op == VZEROUPPER) {
+            for (int i = 0; i < (target.mode() == AsmMode.BITS64 ? 16 : 8); i++)
+                writes.put(AsmRegister.valueOf("YMM" + i), 0xffff0000);
+        } else if (op == MOVHLPS || op == MOVLHPS || op == MOVLPS || op == CVTPI2PS) {
+            mark(reads, args.getLast(), op == MOVHLPS ? 0xff00 : 255);
+            mark(writes, args.getFirst(), op == MOVLHPS ? 0xff00 : 255);
+        } else if (op == SHUFPS || op == SHUFPD || op == PSHUFD) {
             final int control = (int) ((AsmImmediate) args.getLast()).value();
             final int count = op == SHUFPD ? 2 : 4;
             final int width = 16 / count;
@@ -56,6 +62,10 @@ public record AsmSimdAccess(Map<AsmRegister, Integer> reads, Map<AsmRegister, In
                 }
             }
         }
+        if ((form.feature() == AsmFeature.AVX || form.feature() == AsmFeature.AVX2)
+                && !args.isEmpty() && args.getFirst() instanceof AsmRegister dst
+                && dst.size() == AsmOperandSize.OWORD && writes.containsKey(dst))
+            writes.put(AsmRegister.valueOf("YMM" + dst.index()), -1);
         return new AsmSimdAccess(reads, writes);
     }
 }

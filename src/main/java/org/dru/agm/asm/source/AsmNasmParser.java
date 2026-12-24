@@ -233,7 +233,7 @@ public final class AsmNasmParser {
                     if (node == null) continue; // TIMES 0
                     if (node instanceof AsmInstructionNode && !section.flags().contains(EXECUTE)
                             || node instanceof AsmReserveNode && !section.flags().contains(UNINITIALIZED)
-                            || node instanceof AsmDataNode && !section.flags().contains(INITIALIZED))
+                            || (node instanceof AsmDataNode || node instanceof AsmTimesNode) && !section.flags().contains(INITIALIZED))
                         throw new IllegalArgumentException("Invalid statement in " + section.name());
                     nodes.add(located(node));
                 }

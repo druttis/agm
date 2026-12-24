@@ -133,7 +133,7 @@ public final class AsmSourceOptimizer {
             if (graph.layoutSensitive())
                 for (final var section : program.sections())
                     for (final var node : section.children())
-                        if (node instanceof AsmDataNode || node instanceof AsmAlignNode)
+                        if (node instanceof AsmDataNode || node instanceof AsmAlignNode || node instanceof AsmTimesNode)
                             skip(parsed.origins().get(node), "Layout-sensitive module");
             return output == Output.EXPANDED ? expanded(program) : unchanged();
         }

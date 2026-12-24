@@ -1,6 +1,8 @@
 package org.dru.agm.asm.source;
 
 import org.dru.agm.asm.codegen.nasm.*;
+import org.dru.agm.asm.ast.*;
+import org.dru.agm.asm.operand.AsmMemory;
 import org.dru.agm.asm.optimization.*;
 import org.dru.agm.asm.validation.AsmValidationVisitor;
 import org.dru.agm.asm.x86.*;
@@ -19,6 +21,46 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Read and assemble only. Never link or execute corpus inputs. */
 @Tag("optional")
 class AsmCorpusTest {
+    // Measure explicit disp8 truncation in a separate BIN copy. Never relax -Werror for preview.
+    private static Path explicitOffsets(final AsmProgramNode program, final Path dir, final byte[] raw) throws Exception {
+        final var offsets = new LinkedHashMap<AsmMemory, Long>();
+        final var visitor = new AsmRewriterVisitor<Void>() {
+            @Override
+            public AsmNode visitInstructionNode(final AsmInstructionNode node, final Void context) {
+                return node.withOperands(node.operands().stream().map(op -> {
+                    if (!(op instanceof AsmMemory m) || !m.disp8()) return op;
+                    final long offset = offsets.computeIfAbsent(m, key -> 0L);
+                    return new AsmMemory(m.size(), m.addressSize(), m.base(), m.index(), m.scale(),
+                            offset, null, null, true);
+                }).toList());
+            }
+        };
+        visitor.visitProgramNode(program, null);
+        assertFalse(offsets.isEmpty());
+        final var probe = new StringBuilder(AsmNasmWriterVisitor.generate(program, AsmNasmFormat.BIN));
+        for (final var m : offsets.keySet()) {
+            probe.append("\ndw $").append(m.symbol().name());
+            if (m.subtract() != null) probe.append("-$").append(m.subtract().name());
+            probe.append(" + ").append(m.displacement()).append('\n');
+        }
+        final var options = new AsmPreprocessorVisitor.Options(Map.of(), List.of());
+        final var input = Files.writeString(dir.resolve("probe.asm"), probe);
+        assemble(input, dir.resolve("probe"), AsmNasmFormat.BIN, options, false);
+        final var bytes = Files.readAllBytes(dir.resolve("probe/module.obj"));
+        assertEquals(raw.length + 2 * offsets.size(), bytes.length);
+        assertArrayEquals(raw, Arrays.copyOf(bytes, raw.length));
+        int pos = raw.length;
+        for (final var entry : offsets.entrySet()) {
+            final int value = (bytes[pos++] & 255) | (bytes[pos++] << 8);
+            entry.setValue((long) (byte) value);
+        }
+        final var result = Files.writeString(dir.resolve("explicit.asm"),
+                AsmNasmWriterVisitor.generate(visitor.visitProgramNode(program, null), AsmNasmFormat.BIN));
+        assertEquals("OK", assemble(result, dir.resolve("checked"), AsmNasmFormat.BIN, options, true));
+        assertArrayEquals(raw, Files.readAllBytes(dir.resolve("checked/module.obj")));
+        return result;
+    }
+
     private static String assemble(final Path input, final Path dir, final AsmNasmFormat format,
                                    final AsmPreprocessorVisitor.Options options, final boolean strict) throws Exception {
         Files.createDirectories(dir);
@@ -206,7 +248,8 @@ class AsmCorpusTest {
                 row[7] = compare(original, dir.resolve("generated"), format, AsmNasmWriterVisitor.generate(program, format));
                 final var optimizer = new AsmFileOptimizer(target, format, options, AsmSourceOptimizer.Output.PRESERVE,
                         AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, null, true);
-                final var report = optimizer.preview(input, null);
+                final boolean bin = format == AsmNasmFormat.BIN;
+                final var report = optimizer.preview(bin ? explicitOffsets(program, dir, raw) : input, null);
                 assertEquals(raw.length, report.before().bytes(), name);
                 row[8] = report.diff().isEmpty() ? "unchanged" : "changed";
                 row[9] = report.verification().verdict().name();
@@ -214,33 +257,37 @@ class AsmCorpusTest {
                 if (!row[7].equals("OK")) row[11] = "AST object mismatch";
                 if (!report.diff().isEmpty()) assertEquals("PROVED", row[9], name);
                 row[20] = report.verification().reason();
-                final var local = new AsmFileOptimizer(target, format, options, AsmSourceOptimizer.Output.PRESERVE,
-                        AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, new AsmLocalSize.Contract(false, false, -1));
-                final var measured = local.preview(input, null);
-                if (name.startsWith("SDNA/")) {
-                    for (final var pass : List.of(optimizer, local)) {
-                        final var output = dir.resolve(pass == optimizer ? "strict.asm" : "local.asm");
-                        final var saved = pass.save(input, output);
-                        assertEquals((pass == optimizer ? report : measured).after(), saved.after());
-                        final var assembled = dir.resolve(output.getFileName() + "-object");
-                        assemble(output, assembled, format, options, false);
-                        if (saved.diff().isEmpty()) {
-                            assertEquals(-1L, Files.mismatch(input, output));
-                            AsmKlangTest.compare(original, assembled);
-                        } else {
-                            assertTrue(saved.after().bytes() < raw.length, name);
-                            assertEquals(saved.after().bytes(), AsmInstructionSize.initializedBytes(
-                                    assembled.resolve("module.obj"), format).length);
+                if (bin) {
+                    row[11] = "Original number-overflow, measured byte-identical explicit disp8 copy";
+                } else {
+                    final var local = new AsmFileOptimizer(target, format, options, AsmSourceOptimizer.Output.PRESERVE,
+                            AsmOptimizationGoal.SIZE, AsmProcessor.SKYLAKE, new AsmLocalSize.Contract(false, false, -1));
+                    final var measured = local.preview(input, null);
+                    if (name.startsWith("SDNA/")) {
+                        for (final var pass : List.of(optimizer, local)) {
+                            final var output = dir.resolve(pass == optimizer ? "strict.asm" : "local.asm");
+                            final var saved = pass.save(input, output);
+                            assertEquals((pass == optimizer ? report : measured).after(), saved.after());
+                            final var assembled = dir.resolve(output.getFileName() + "-object");
+                            assemble(output, assembled, format, options, false);
+                            if (saved.diff().isEmpty()) {
+                                assertEquals(-1L, Files.mismatch(input, output));
+                                AsmKlangTest.compare(original, assembled);
+                            } else {
+                                assertTrue(saved.after().bytes() < raw.length, name);
+                                assertEquals(saved.after().bytes(), AsmInstructionSize.initializedBytes(
+                                        assembled.resolve("module.obj"), format).length);
+                            }
                         }
                     }
+                    assertEquals(raw.length, measured.before().bytes(), name);
+                    assertTrue(measured.after().bytes() <= raw.length, name);
+                    row[16] = Long.toString(measured.after().bytes());
+                    row[17] = String.join(", ", measured.details().stream().filter(d -> d.contains(" total saved ")).toList());
+                    row[18] = measured.verification().verdict().name();
+                    row[19] = String.join(" | ", measured.skipped().stream()
+                            .map(s -> s.span().file() + ":" + s.span().line() + " " + s.reason()).toList());
                 }
-                assertEquals(raw.length, measured.before().bytes(), name);
-                assertTrue(measured.after().bytes() <= raw.length, name);
-                row[16] = Long.toString(measured.after().bytes());
-                row[17] = String.join(", ", measured.details().stream().filter(d -> d.contains(" total saved ")).toList());
-                row[18] = measured.verification().verdict().name();
-                row[19] = String.join(" | ", measured.skipped().stream()
-                        .map(s -> s.span().file() + ":" + s.span().line() + " " + s.reason()).toList());
             } catch (final IllegalArgumentException | IllegalStateException | IOException e) {
                 row[11] = e.getMessage().strip().lines().limit(2).reduce("", (a, b) -> a + " " + b).strip();
             }
@@ -257,16 +304,20 @@ class AsmCorpusTest {
         final var rows = measure(temp, "AGM_CORPUS", "corpus38");
         final long preview = rows.stream().skip(1).filter(row -> !row.split("\t")[8].equals("-")).count();
         assertEquals(95, rows.size());
-        assertTrue(preview >= 33, "Preview regression: " + preview);
+        assertEquals(94, preview, "Preview regression");
         for (final var line : rows.subList(1, rows.size())) {
             final var fields = line.split("\t");
-            if (!fields[8].equals("-")) assertNotEquals("-", fields[16], line);
-            if (fields[6].equals("OK") || !fields[0].startsWith("libjpeg-turbo/"))
-                assertEquals("OK", fields[7], fields[0]);
+            if (!fields[0].startsWith("tubiform/")) {
+                assertTrue(fields[2].equals("OK") || fields[0].startsWith("x64-NASM-Practice/")
+                        && fields[2].contains("implicit-abs-deprecated"), fields[2]);
+                assertNotEquals("-", fields[16], line);
+            } else {
+                assertTrue(fields[2].contains("number-overflow"), fields[2]);
+                assertEquals("unchanged", fields[8]);
+                assertEquals("-", fields[16]);
+            }
+            for (int step = 3; step <= 7; step++)
+                assertEquals("OK", fields[step], fields[0]);
         }
-        assertTrue(rows.stream().filter(s -> s.startsWith("tubiform/"))
-                .allMatch(s -> s.split("\t")[11].contains("number-overflow")), "Expected displacement warning");
-        for (final var row : rows.subList(1, rows.size()))
-            assertEquals("OK", row.split("\t")[5], row);
     }
 }

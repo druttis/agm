@@ -88,6 +88,13 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
     }
 
     @Override
+    public Void visitTimesNode(final AsmTimesNode node, final Void context) {
+        for (final var part : node.count())
+            if (part instanceof AsmTimesNode.Reference ref) declared(ref.symbol());
+        return super.visitTimesNode(node, context);
+    }
+
+    @Override
     public Void visitDataNode(final AsmDataNode node, final Void context) {
         node.references().values().forEach(ref -> declared(ref.symbol()));
         if (!section.flags().contains(INITIALIZED))

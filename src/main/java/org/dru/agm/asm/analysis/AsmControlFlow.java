@@ -45,6 +45,7 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                     boundary();
                     executable = section.section().flags().contains(AsmSectionFlag.EXECUTE);
                 }
+                case AsmTimesNode times -> sensitive = true;
                 case AsmDataNode data -> {
                     sensitive |= executable || !data.references().isEmpty();
                     boundary();
@@ -72,7 +73,7 @@ public record AsmControlFlow(AsmProgramNode program, List<Site> sites, List<Bloc
                             || instruction.opcode().countedLoop();
                     for (final var operand : instruction.operands()) {
                         if (operand instanceof AsmSymbolReference ref && ref.addend() != 0
-                                || operand instanceof AsmMemory m && (m.disp8() || m.subtract() != null
+                                || operand instanceof AsmMemory m && (m.disp8() || m.disp32() || m.splitDisplacement() || m.subtract() != null
                                 || m.base() == AsmRegister.RIP && m.symbol() == null
                                 || m.symbol() != null && m.displacement() != 0))
                             sensitive = true;

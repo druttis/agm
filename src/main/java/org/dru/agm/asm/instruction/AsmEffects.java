@@ -249,7 +249,40 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                 case JMP_SECTION -> flow = Flow.JUMP;
                 case FCOM -> reads.add(ST0);
                 case FSTENV, FSTCW, FLDCW, FSTSW, FNOP, PCMPEQW, PINSRQ, VINSERTI128 -> { }
-                case VMOVDQU -> {
+                case CPUID -> {
+                    reads.addAll(Set.of(EAX, ECX));
+                    writes.addAll(Set.of(EAX, EBX, ECX, EDX));
+                    trap = true;
+                }
+                case XGETBV -> {
+                    reads.add(ECX);
+                    writes.addAll(Set.of(EAX, EDX));
+                    trap = true;
+                }
+                case BSR, TZCNT -> {
+                    defined.add(ZF);
+                    if (op == TZCNT) defined.add(CF);
+                    undefined.addAll(ARITHMETIC);
+                    undefined.removeAll(defined);
+                }
+                case FEMMS -> fpu = FpuState.EMPTY_TAGS;
+                case PFADD, PFMUL, PFSUB, PFSUBR, PI2FD -> { fpu = FpuState.MMX; trap = true; }
+                case CVTPI2PS, CVTPS2PI -> { fpu = FpuState.MXCSR; trap = true; }
+                case PMOVMSKB -> {
+                    if (form.operands().getLast().kind() == AsmOperandSpec.Kind.MM) fpu = FpuState.MMX;
+                }
+                case MOVHLPS, MOVLHPS, MOVLPS, MOVNTDQ, PEXTRW, PREFETCH, PREFETCHNTA, SFENCE, BSWAP -> { }
+                case VZEROUPPER -> {
+                    for (int i = 0; i < (mode == AsmMode.BITS64 ? 16 : 8); i++) {
+                        reads.add(AsmRegister.valueOf("XMM" + i));
+                        writes.add(AsmRegister.valueOf("YMM" + i));
+                    }
+                }
+                case VMOVDQU, VEXTRACTI128, VMOVD, VMOVDQA, VMOVNTDQ, VMOVQ, VPABSW, VPACKSSDW, VPACKSSWB, VPACKUSWB,
+                     VPADDB, VPADDD, VPADDW, VPALIGNR, VPAND, VPCMPEQB, VPCMPEQW, VPERM2I128, VPERMQ, VPMADDWD,
+                     VPMOVZXBW, VPMULHUW, VPMULHW, VPMULLW, VPOR, VPSHUFD, VPSIGNW, VPSLLDQ, VPSLLW, VPSRAD,
+                     VPSRAW, VPSRLD, VPSRLDQ, VPSRLW, VPSUBD, VPSUBW, VPUNPCKHBW, VPUNPCKHDQ, VPUNPCKHQDQ,
+                     VPUNPCKHWD, VPUNPCKLBW, VPUNPCKLDQ, VPUNPCKLQDQ, VPUNPCKLWD, VPXOR -> {
                     if (node.operands().getFirst() instanceof AsmRegister r && r.size() == AsmOperandSize.OWORD)
                         writes.add(AsmRegister.valueOf("YMM" + r.index()));
                 }

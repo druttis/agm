@@ -31,6 +31,14 @@ public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, Asm
     }
 
     @Override
+    public Void visitTimesNode(final AsmTimesNode node, final AsmTarget target) {
+        for (final var part : node.count())
+            if (part instanceof AsmTimesNode.Reference ref)
+                references.add(new Reference(-1, ref.symbol(), 0, Use.ADDRESS));
+        return super.visitTimesNode(node, target);
+    }
+
+    @Override
     public Void visitDataNode(final AsmDataNode node, final AsmTarget target) {
         for (final var ref : node.references().values())
             references.add(new Reference(-1, ref.symbol(), ref.addend(), Use.ADDRESS));

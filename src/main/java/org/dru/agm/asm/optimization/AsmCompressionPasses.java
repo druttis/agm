@@ -85,7 +85,8 @@ final class AsmCompressionPasses {
         return switch (operand) {
             case AsmRegister r -> swap(r, a, b);
             case AsmMemory m -> new AsmMemory(m.size(), m.addressSize(), swap(m.base(), a, b),
-                    swap(m.index(), a, b), m.scale(), m.displacement(), m.symbol(), m.subtract(), m.disp8());
+                    swap(m.index(), a, b), m.scale(), m.displacement(), m.symbol(), m.subtract(), m.disp8(),
+                    m.disp32(), m.splitDisplacement());
             default -> operand;
         };
     }

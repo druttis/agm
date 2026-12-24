@@ -11,6 +11,7 @@ public record AsmTarget(AsmMode mode, Set<AsmFeature> features) {
         final var enabled = EnumSet.noneOf(AsmFeature.class);
         enabled.addAll(features);
         if (enabled.contains(AsmFeature.AVX2)) enabled.add(AsmFeature.AVX);
+        if (enabled.contains(AsmFeature.THREEDNOW)) enabled.add(AsmFeature.MMX);
         if (enabled.contains(AsmFeature.SSE41) || enabled.contains(AsmFeature.AVX)) enabled.add(AsmFeature.SSE2);
         if (enabled.contains(AsmFeature.SSE2))
             enabled.add(AsmFeature.SSE);

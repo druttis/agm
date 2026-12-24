@@ -51,6 +51,11 @@ public abstract class AsmAbstractVisitor<R, D> implements AsmVisitor<R, D> {
     }
 
     @Override
+    public R visitTimesNode(final AsmTimesNode node, final D context) {
+        return combine(visitNode(node, context), node.unit().accept(this, context));
+    }
+
+    @Override
     public R visitDataNode(final AsmDataNode node, final D context) {
         return visitNode(node, context);
     }

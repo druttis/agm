@@ -58,6 +58,12 @@ public class AsmRewriterVisitor<D> implements AsmVisitor<AsmNode, D> {
     }
 
     @Override
+    public AsmNode visitTimesNode(final AsmTimesNode node, final D context) {
+        final var unit = (AsmDataNode) node.unit().accept(this, context);
+        return unit == node.unit() ? node : new AsmTimesNode(node.count(), unit);
+    }
+
+    @Override
     public AsmNode visitDataNode(final AsmDataNode node, final D context) {
         return node;
     }

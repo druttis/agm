@@ -11,7 +11,12 @@ import static org.dru.agm.asm.x86.AsmRegister.*;
  * A null address size is inferred from the registers or the mode default. */
 public record AsmMemory(AsmOperandSize size, AsmAddressSize addressSize, AsmRegister base,
                         AsmRegister index, int scale, long displacement, AsmSymbol symbol,
-                        AsmSymbol subtract, boolean disp8) implements AsmOperand {
+                        AsmSymbol subtract, boolean disp8, boolean disp32, boolean splitDisplacement) implements AsmOperand {
+    public AsmMemory(final AsmOperandSize size, final AsmAddressSize addressSize, final AsmRegister base,
+                     final AsmRegister index, final int scale, final long displacement, final AsmSymbol symbol,
+                     final AsmSymbol subtract, final boolean disp8) {
+        this(size, addressSize, base, index, scale, displacement, symbol, subtract, disp8, false, false);
+    }
     public AsmMemory(final AsmOperandSize size, final AsmAddressSize addressSize, final AsmRegister base,
                      final AsmRegister index, final int scale, final long displacement, final AsmSymbol symbol) {
         this(size, addressSize, base, index, scale, displacement, symbol, null, false);
@@ -56,8 +61,10 @@ public record AsmMemory(AsmOperandSize size, AsmAddressSize addressSize, AsmRegi
     }
 
     public boolean availableIn(final AsmTarget target) {
-        if ((disp8 || subtract != null) && (base == null || symbol == null
-                || addressSizeIn(target.mode()) != AsmAddressSize.BITS16)) return false;
+        if (disp32 && (base == null || base == RIP || addressSizeIn(target.mode()) == AsmAddressSize.BITS16)) return false;
+        if (subtract != null && (base == null || symbol == null)
+                || disp8 && (disp32 || base == null || addressSizeIn(target.mode()) != AsmAddressSize.BITS16
+                || symbol == null && (byte) displacement != displacement)) return false;
         if (base == RIP)
             return target.mode() == AsmMode.BITS64 && index == null
                     && addressSizeIn(target.mode()) == AsmAddressSize.BITS64

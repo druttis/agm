@@ -162,6 +162,18 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
     }
 
     @Override
+    public Void visitTimesNode(final AsmTimesNode node, final Void context) {
+        output.append("    times ");
+        for (final var part : node.count())
+            output.append(part instanceof AsmTimesNode.Reference ref ? name(ref.symbol())
+                    : ((AsmTimesNode.Literal) part).text()).append(' ');
+        final var bytes = new StringJoiner(", ");
+        for (final var value : node.unit().bytes()) bytes.add("0x" + HEX.toHexDigits(value));
+        output.append("db ").append(bytes).append('\n');
+        return null;
+    }
+
+    @Override
     public Void visitDataNode(final AsmDataNode node, final Void context) {
         // NASM integer literals are limited to 64 bits. Preserve wider bit patterns verbatim.
         final var size = node.size().bits() > 64 ? AsmOperandSize.BYTE : node.size();
@@ -203,9 +215,11 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
             terms.add(name(m.symbol()) + (m.subtract() == null ? "" : "-" + name(m.subtract())));
         else if (m.base() == RIP)
             terms.add(after);
-        final var prefix = m.disp8() ? "byte " : m.base() == RIP ? "rel " :
+        final var prefix = m.disp8() ? "byte " : m.disp32() ? "dword " : m.base() == RIP ? "rel " :
                 mode == AsmMode.BITS64 && m.base() == null && m.index() == null ? "abs " : "";
-        return (lea ? "" : lower(m.size()) + " ") + "[" + prefix + offset(terms.toString(), m.displacement()) + "]";
+        // Two constant terms can change NASM's SIB base preference even when their sum is unchanged.
+        final var hint = m.splitDisplacement() ? (m.displacement() == 0 ? "+0+0" : "+0") : "";
+        return (lea ? "" : lower(m.size()) + " ") + "[" + prefix + offset(terms.toString(), m.displacement()) + hint + "]";
     }
 
     @Override

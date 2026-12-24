@@ -44,6 +44,9 @@ public final class AsmInstructions {
     private static Map<AsmOpcode, List<AsmForm>> build() {
         final var table = new EnumMap<AsmOpcode, List<AsmForm>>(AsmOpcode.class);
         extended(table);
+        bitOperations(table);
+        multimedia(table);
+        vex(table);
         integers(table);
         control(table);
         floating(table);
@@ -269,6 +272,86 @@ public final class AsmInstructions {
         }
         for (final var src : List.of(spec(VECTOR, READ), mem(OWORD, READ)))
             new Group(table, avx.modes(), AVX2).add(VINSERTI128, spec(WIDE, WRITE), spec(WIDE, READ), src, imm(BYTE));
+    }
+
+    private static void bitOperations(final Map<AsmOpcode, List<AsmForm>> table) {
+        new Group(table, ALL, null).add(CPUID);
+        new Group(table, ALL, XSAVE).add(XGETBV);
+        for (final var size : List.of(WORD, DWORD, QWORD)) {
+            final var modes = size == QWORD ? LONG : ALL;
+            if (size != WORD) new Group(table, modes, null).add(BSWAP, reg(size, READ_WRITE));
+            for (final var src : List.of(reg(size, READ), mem(size, READ))) {
+                new Group(table, modes, null).add(BSR, reg(size, WRITE), src);
+                new Group(table, modes, BMI1).add(TZCNT, reg(size, WRITE), src);
+            }
+        }
+    }
+
+    private static void multimedia(final Map<AsmOpcode, List<AsmForm>> table) {
+        final var amd = new Group(table, ALL, THREEDNOW);
+        amd.add(FEMMS);
+        amd.add(PREFETCH, mem(BYTE, AsmAccess.ADDRESS));
+        final var sse = new Group(table, ALL, SSE);
+        final var sse2 = new Group(table, ALL, SSE2);
+        sse.add(PREFETCHNTA, mem(BYTE, AsmAccess.ADDRESS));
+        sse.add(SFENCE);
+        for (final var src : List.of(spec(MM, READ), mem(QWORD, READ))) {
+            for (final var op : List.of(PFADD, PFMUL, PFSUB, PFSUBR)) amd.add(op, spec(MM, READ_WRITE), src);
+            amd.add(PI2FD, spec(MM, WRITE), src);
+            sse.add(CVTPI2PS, spec(VECTOR, READ_WRITE), src);
+        }
+        sse.add(CVTPS2PI, spec(MM, WRITE), spec(VECTOR, READ));
+        sse.add(CVTPS2PI, spec(MM, WRITE), mem(QWORD, READ));
+        for (final var op : List.of(MOVHLPS, MOVLHPS)) sse.add(op, spec(VECTOR, READ_WRITE), spec(VECTOR, READ));
+        sse.add(MOVLPS, spec(VECTOR, READ_WRITE), mem(QWORD, READ));
+        sse.add(MOVLPS, mem(QWORD, WRITE), spec(VECTOR, READ));
+        sse.add(PMOVMSKB, reg(DWORD, WRITE), spec(MM, READ));
+        sse2.add(PMOVMSKB, reg(DWORD, WRITE), spec(VECTOR, READ));
+        sse2.add(MOVNTDQ, mem(OWORD, WRITE), spec(VECTOR, READ));
+        sse2.add(PEXTRW, reg(DWORD, WRITE), spec(VECTOR, READ), imm(BYTE));
+    }
+
+    private static void vex(final Map<AsmOpcode, List<AsmForm>> table) {
+        final var avx = new Group(table, Set.of(BITS32, BITS64), AVX);
+        final var avx2 = new Group(table, avx.modes(), AVX2);
+        avx.add(VZEROUPPER);
+        for (final var size : List.of(DWORD, QWORD)) {
+            final var op = size == DWORD ? VMOVD : VMOVQ;
+            final var direct = size == DWORD ? avx : new Group(table, LONG, AVX);
+            direct.add(op, spec(VECTOR, WRITE), reg(size, READ));
+            direct.add(op, reg(size, WRITE), spec(VECTOR, READ));
+            avx.add(op, spec(VECTOR, WRITE), mem(size, READ));
+            avx.add(op, mem(size, WRITE), spec(VECTOR, READ));
+        }
+        avx.add(VMOVQ, spec(VECTOR, WRITE), spec(VECTOR, READ));
+        for (final var kind : List.of(VECTOR, WIDE)) {
+            final var group = kind == VECTOR ? avx : avx2;
+            final var size = kind == VECTOR ? OWORD : YWORD;
+            final var dst = spec(kind, WRITE);
+            final var read = spec(kind, READ);
+            avx.add(VMOVDQA, mem(size, WRITE), read);
+            avx.add(VMOVNTDQ, mem(size, WRITE), read);
+            for (final var src : List.of(read, mem(size, READ))) {
+                avx.add(VMOVDQA, dst, src);
+                for (final var op : List.of(VPACKSSDW, VPACKSSWB, VPACKUSWB, VPADDB, VPADDD, VPADDW, VPAND,
+                        VPCMPEQB, VPCMPEQW, VPMADDWD, VPMULHUW, VPMULHW, VPMULLW, VPOR, VPSIGNW, VPSUBD,
+                        VPSUBW, VPUNPCKHBW, VPUNPCKHDQ, VPUNPCKHQDQ, VPUNPCKHWD, VPUNPCKLBW, VPUNPCKLDQ,
+                        VPUNPCKLQDQ, VPUNPCKLWD, VPXOR)) group.add(op, dst, read, src);
+                group.add(VPABSW, dst, src);
+                group.add(VPSHUFD, dst, src, imm(BYTE));
+                group.add(VPALIGNR, dst, read, src, imm(BYTE));
+                if (kind == WIDE) {
+                    group.add(VPERM2I128, dst, read, src, imm(BYTE));
+                    group.add(VPERMQ, dst, src, imm(BYTE));
+                }
+            }
+            for (final var op : List.of(VPSLLDQ, VPSLLW, VPSRAD, VPSRAW, VPSRLD, VPSRLDQ, VPSRLW))
+                group.add(op, dst, read, imm(BYTE));
+        }
+        for (final var dst : List.of(spec(VECTOR, WRITE), mem(OWORD, WRITE)))
+            avx2.add(VEXTRACTI128, dst, spec(WIDE, READ), imm(BYTE));
+        for (final var src : List.of(spec(VECTOR, READ), mem(OWORD, READ)))
+            avx2.add(VPMOVZXBW, spec(WIDE, WRITE), src);
     }
 
     private static void packed(final Map<AsmOpcode, List<AsmForm>> table) {

@@ -31,6 +31,7 @@ def main():
         "",
         "Byte per fil summerade per projekt. DEFLATE nivå 9, separat ström per fil.",
         "AGM före och efter omfattar endast filer med slutförd strikt SIZE-förhandsgranskning.",
+        "Tubiform mäts på byteidentiska BIN-kopior med explicita 8-bitarsförskjutningar.",
         "",
         "| Projekt | Filer | Råa byte | DEFLATE | Sparat | Minskning | Större filer | AGM-filer | AGM före | AGM efter |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -41,6 +42,39 @@ def main():
     Path("build/benchmark38.md").write_text(report, encoding="utf-8")
     print(report)
     local_report(rows)
+
+
+def coverage(rows, original):
+    with Path(__file__).with_name("baseline48.tsv").open(encoding="utf-8", newline="") as stream:
+        blocked = list(csv.DictReader(stream, delimiter="\t"))
+    names = {r["source"] for r in blocked}
+    if len(blocked) != 61 or len(names) != 61 or names & original or len(rows) != 94 or (
+            names | original != {r["source"] for r in rows}):
+        raise ValueError("Phase 48 corpus differs from the two reference groups")
+    lines = ["# Fas 48", "", "| Steg | Ursprungliga 33 | Övriga 61 | Alla 94 |",
+             "|---|---:|---:|---:|"]
+    groups = [[r for r in rows if r["source"] in group] for group in (original, names)] + [rows]
+    for label, key, value in [
+            ("NASM", "NASM", "OK"), ("NASM med varningar som fel på original", "warningsAsErrors", "OK"),
+            ("Källtext", "sourceBytes", "OK"), ("Expansion", "preprocess", "OK"),
+            ("Objekt efter expansion", "expansionObject", "OK"), ("Validerat träd", "parseAndValidate", "OK"),
+            ("Objekt från trädet", "astObject", "OK"), ("Strikt på original", "originalPreview", None),
+            ("Strikt förhandsgranskning inkl. BIN-kopior", "preview", None),
+            ("Bevisade helprogram", "verification", "PROVED"), ("Oavgjort", "verification", "INCONCLUSIVE"),
+            ("Lokalt mätta filer", "localBytes", None)]:
+        if key == "originalPreview":
+            counts = [sum(r["preview"] != "-" and not r["source"].startswith("tubiform/") for r in group)
+                      for group in groups]
+        else:
+            counts = [sum(r[key] != "-" if value is None else r[key] == value for r in group) for group in groups]
+        lines.append(f"| {label} | " + " | ".join(map(str, counts)) + " |")
+    local = [r for r in rows if r["localBytes"] != "-"]
+    lines += ["", "Tubiform mäts strikt på två byteidentiska kopior med explicita förskjutningar.",
+              f"Lokalt på {len(local)} original blir {sum(int(r['rawBytes']) for r in local)} byte "
+              f"till {sum(int(r['localBytes']) for r in local)} byte."]
+    report = "\n".join(lines) + "\n"
+    Path("build/benchmark48.md").write_text(report, encoding="utf-8")
+    print(report)
 
 
 def local_report(rows):
@@ -85,6 +119,7 @@ def local_report(rows):
     lines.extend(f"- {rule} sparade {n} byte" for rule, n in sorted(rules.items()))
     Path("build/benchmark40.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[table_end:]))
+    coverage(rows, set(sizes))
 
 
 if __name__ == "__main__":

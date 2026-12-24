@@ -8,7 +8,20 @@ AGM läser, analyserar, optimerar och genererar x86-assembler för 16, 32 och 64
 
 ### Hur mycket mindre blir verkliga NASM-projekt?
 
-**4 av 33 mätbara filer blev mindre, 29 var oförändrade och ingen växte** med `--goal size --relocatable-code`. De lokala bevisen förutsätter att ingångarna är symboliska och att programmet varken läser kodbyte eller förlitar sig på kodens placering. Med `--strict` behöll AGM alla 33 originalen eftersom helprogramsverifieringen gav `INCONCLUSIVE`.
+**4 av 92 filer blev mindre, 88 var oförändrade och ingen växte** med `--goal size --relocatable-code`. AGM sparade **12 byte** före länkning. De lokala bevisen förutsätter att ingångarna är symboliska och att programmet varken läser kodbyte eller förlitar sig på kodens placering.
+
+| Fas 48 | Filer | Före | Efter | Sparat |
+|---|---:|---:|---:|---:|
+| Lokal optimering av Win32 och Win64 | 92 | 362 511 | 362 499 | 12 |
+| Strikt på originalen för Win32 och Win64 | 92 | 362 511 | 362 511 | 0 |
+| Strikt på byteidentiska 16-bitarskopior | 2 | 549 | 549 | 0 |
+| **Strikt totalt** | **94** | **363 060** | **363 060** | **0** |
+
+AGM läste och validerade **94 av 94 filer**. Både expansionen och det återgenererade assemblerträdet gav samma sektionsinnehåll som NASM för samtliga filer. Helprogramsverifieringen gav `INCONCLUSIVE` i alla 94 fall, så strikt läge behöll varje indatafil.
+
+De två Tubiform-originalen ger fortfarande NASM-varningen `number-overflow`. Testet gör deras 8-bitarsförskjutningar explicita i separata kopior och kontrollerar att binärerna är byteidentiska före mätning. Lokal optimering gäller endast objektfiler här. [Täckning och mätvillkor](INSTRUCTIONS.md#fas-48--nasm-kompatibilitet).
+
+#### Ursprungliga 33 filer från fas 39
 
 Tabellen visar kod och initialiserade data i byte före länkning. Båda körningarna bevarade källstrukturen.
 
@@ -20,7 +33,7 @@ Tabellen visar kod och initialiserade data i byte före länkning. Båda körnin
 | Tubiform | 0 av 2 | – | – | – | – |
 | **Totalt** | **33 av 94** | **34 607** | **34 607** | **34 595** | **12** |
 
-I `uppercase.asm` sparade AGM 7 byte genom att kopiera adressen från RSI till RDI i stället för att läsa in samma adress två gånger. Fem kortare nollställningar sparade ytterligare 5 byte i tre filer. Av de 61 omätbara filerna stoppades 59 i parsern. Båda Tubiform-filerna återgenererades byteidentiskt men NASM:s förskjutningsvarningar stoppade strikt förhandsgranskning.
+I `uppercase.asm` sparade AGM 7 byte genom att kopiera adressen från RSI till RDI i stället för att läsa in samma adress två gånger. Fem kortare nollställningar sparade ytterligare 5 byte i tre filer. De 59 nytillkomna libjpeg-turbo-filerna gav ingen ytterligare besparing.
 
 ### 4klang för Win32
 

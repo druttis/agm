@@ -16,6 +16,9 @@ public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, 
 
     public Set<AsmFeature> requiredFeatures() {
         return switch (opcode) {
+            case CVTPS2PI -> Set.of(AsmFeature.MMX, AsmFeature.SSE);
+            case PMOVMSKB, CVTPI2PS -> operands.getLast().kind() == AsmOperandSpec.Kind.MM
+                    ? Set.of(AsmFeature.MMX, AsmFeature.SSE) : Set.of(feature);
             case FCMOVB, FCMOVNB -> Set.of(AsmFeature.X87, AsmFeature.CMOV);
             default -> feature == null ? Set.of() : Set.of(feature);
         };

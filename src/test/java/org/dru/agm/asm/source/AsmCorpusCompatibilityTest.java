@@ -1,6 +1,8 @@
 package org.dru.agm.asm.source;
 
 import org.dru.agm.asm.analysis.AsmControlFlow;
+import org.dru.agm.asm.analysis.AsmReachingDefinitions;
+import org.dru.agm.asm.analysis.AsmSimdAccess;
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.codegen.nasm.*;
 import org.dru.agm.asm.instruction.*;
@@ -17,6 +19,46 @@ import static org.dru.agm.asm.x86.AsmRegister.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AsmCorpusCompatibilityTest {
+    @Test
+    void vexRegisterEffects() {
+        final var target = new AsmTarget(AsmMode.BITS64, EnumSet.allOf(AsmFeature.class));
+        final var program = AsmNasmParser.parse(expand("vpor ymm0,ymm1\nvmovdqu xmm0,xmm1\nvzeroupper\ncpuid"), target).program();
+        final var nodes = program.sections().getFirst().children().stream().map(AsmInstructionNode.class::cast).toList();
+        assertEquals(List.of(YMM0, YMM0, YMM1), nodes.getFirst().operands());
+        assertEquals(-1, AsmSimdAccess.analyze(nodes.getFirst(), target).reads().get(YMM0));
+        assertEquals(-1, AsmSimdAccess.analyze(nodes.get(1), target).writes().get(YMM0));
+        assertEquals(0xffff0000, AsmSimdAccess.analyze(nodes.get(2), target).writes().get(YMM0));
+        assertTrue(AsmEffects.analyze(nodes.getLast(), target).writes().containsAll(Set.of(EAX, EBX, ECX, EDX)));
+        AsmReachingDefinitions.analyze(AsmControlFlow.build(program));
+        assertThrows(IllegalArgumentException.class, () -> parse("vpor ymm0,ymm1", AsmMode.BITS64));
+    }
+
+    @Test @Tag("native")
+    void layoutAndEncodingHints(@TempDir final Path dir) throws Exception {
+        final var text = """
+                section .text
+                anchor: nop
+                times (($$-$)&7) db 0x90
+                times 2 nop
+                lea rdi,[dword rdi-2]
+                mov eax,[rsi+1024+(rcx-16)]
+                mov eax,[rsi+(rcx-16)*1]
+                mov eax,[r9+1024+(rbx-16)]
+                vpor ymm0,ymm1
+                vpsrldq xmm0,8
+                call near done
+                jnl done
+                done: ret
+                """;
+        final var target = new AsmTarget(AsmMode.BITS64, EnumSet.allOf(AsmFeature.class));
+        final var program = AsmNasmParser.parse(expand(text), target).program();
+        assertSame(program, program.accept(new AsmRewriterVisitor<Void>(), null));
+        roundTrip(dir, text, program, AsmNasmFormat.WIN64);
+        final var bin = "bits 16\nmov al,[byte si-128]\nmov al,[byte si+127]\n";
+        roundTrip(dir, bin, parse(bin, AsmMode.BITS16), AsmNasmFormat.BIN);
+        assertThrows(IllegalArgumentException.class, () -> parse("mov al,[byte si+128]", AsmMode.BITS16));
+    }
+
     private static final String MACROS = """
             %define ARG Test
             %imacro emit 1-2.nolist 7
@@ -50,6 +92,8 @@ class AsmCorpusCompatibilityTest {
         assertThrows(AsmPreprocessorException.class, () -> expand("%imacro m 1.nolist\n%endmacro\nm a,b"));
         for (final var count : List.of("-1", "1000001"))
             assertThrows(IllegalArgumentException.class, () -> parse("times " + count + " db 1", AsmMode.BITS16));
+        for (final var count : List.of("$ +", "$ $", "($$-$", "$$ * / $"))
+            assertThrows(IllegalArgumentException.class, () -> parse("times " + count + " db 1", AsmMode.BITS32));
     }
 
     @Test
