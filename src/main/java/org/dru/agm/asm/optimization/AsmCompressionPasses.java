@@ -33,10 +33,13 @@ final class AsmCompressionPasses {
         })));
         passes.add(new AsmOptimizer.Pass("repeat", AsmCompressionPasses::repeat));
         passes.add(new AsmOptimizer.Pass("cluster", program -> lists(program, AsmCompressionPasses::cluster)));
+        for (final var order : Order.values())
+            passes.add(new AsmOptimizer.Pass("order-" + order.name().toLowerCase(Locale.ROOT),
+                    program -> lists(program, nodes -> reorder(nodes, order))));
         final var registers = switch (p.target().mode()) {
-            case BITS16 -> List.of(AX, BX, CX, DX);
-            case BITS32 -> List.of(EAX, EBX, ECX, EDX);
-            case BITS64 -> List.of(RAX, RBX, RCX, RDX);
+            case BITS16 -> List.of(AX, BX, CX, DX, SI, DI);
+            case BITS32 -> List.of(EAX, EBX, ECX, EDX, ESI, EDI);
+            case BITS64 -> List.of(RAX, RBX, RCX, RDX, RSI, RDI);
         };
         for (final var a : registers)
             for (final var b : registers) {
@@ -48,6 +51,32 @@ final class AsmCompressionPasses {
         return passes;
     }
 
+    private enum Order { VALUE, REGISTER }
+
+    // Sort only independent literal loads. A partial write aliases its whole register family.
+    private static List<AsmNode> reorder(final List<AsmNode> nodes, final Order order) {
+        final var result = new ArrayList<>(nodes);
+        for (int start = 0; start < nodes.size();) {
+            final var run = new ArrayList<AsmInstructionNode>();
+            final var indices = new HashSet<Integer>();
+            int end = start;
+            while (end < nodes.size() && nodes.get(end) instanceof AsmInstructionNode n
+                    && n.opcode() == MOV && n.operands().getFirst() instanceof AsmRegister dst
+                    && n.operands().getLast() instanceof AsmImmediate && indices.add(dst.index())) {
+                run.add(n);
+                end++;
+            }
+            if (run.size() > 1) {
+                run.sort(order == Order.VALUE
+                        ? Comparator.comparingLong(n -> ((AsmImmediate) n.operands().getLast()).value())
+                        : Comparator.comparingInt(n -> ((AsmRegister) n.operands().getFirst()).index()));
+                Collections.copy(result.subList(start, end), run);
+            }
+            start = Math.max(start + 1, end);
+        }
+        return result;
+    }
+
     private static AsmRegister swap(final AsmRegister r, final AsmRegister a, final AsmRegister b) {
         return r == a ? b : r == b ? a : r;
     }
@@ -56,7 +85,7 @@ final class AsmCompressionPasses {
         return switch (operand) {
             case AsmRegister r -> swap(r, a, b);
             case AsmMemory m -> new AsmMemory(m.size(), m.addressSize(), swap(m.base(), a, b),
-                    swap(m.index(), a, b), m.scale(), m.displacement(), m.symbol());
+                    swap(m.index(), a, b), m.scale(), m.displacement(), m.symbol(), m.subtract(), m.disp8());
             default -> operand;
         };
     }

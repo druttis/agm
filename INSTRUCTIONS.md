@@ -807,10 +807,10 @@ Här får fas 34 pröva 32 kandidater utöver originalet. Varje mätserie kräve
 
 ### Omfattning och antaganden
 
-- Kandidaterna omfattar byten mellan de fyra klassiska heltalsregistren i lägets naturliga bredd, inklusive bas och index i minnesoperander. Delregister och implicita effekter ingår i verifieringen. Andra regler växlar mellan TEST och OR på samma register, kopierar lika breda konstanta värden mellan register vid intilliggande MOV och prövar OR med −1 när flaggeffekterna tillåter det.
+- Kandidaterna omfattar byten mellan registren AX, BX, CX, DX, SI och DI i lägets naturliga bredd, inklusive bas och index i minnesoperander. Delregister och implicita effekter ingår i verifieringen. Andra regler växlar mellan TEST och OR på samma register, kopierar lika breda konstanta värden mellan register vid intilliggande MOV och prövar OR med −1 när flaggeffekterna tillåter det.
 - Förutom fas 34:s pass prövas kopiering av en hoppmålsfunktion med högst 16 instruktioner och avslutande RET. Hela funktioner eller etikettavgränsade block med RET eller JMP sorteras efter instruktions- och operandföljd. Första enheten ligger kvar vid denna sortering. Bedömningen av faktiska byte sker efter NASM.
 - Den fullständiga konstruktorn är `Options(candidates, maxRuns, additional, privateFrames, movable, reorderObjects)`. Ange extra ingångar och privata ABI-ramar enligt fas 34. Standardvärdena för de två sista parametrarna är tom mängd och `false`.
-- `movable` är ett löfte om att alla angivna dataobjekt används oberoende via sina symboler, även i annan kod. Inga numeriska adresser, inbördes avstånd, sektionsnamn eller dold extra justering får vara observerbara. Endast den första kvalificerade datasektionen bearbetas. Den måste ha explicit justering och en följd av minst två par med etikett och rådata utan relokeringar. Varje etikett måste vara godkänd och varje objekt uppta en multipel av justeringen. AGM prövar bytevis sortering i båda riktningar och en delning i två sektioner med samma rättigheter och justering. Verifieraren återför enbart de exakt konstruerade permutationerna av oförändrade etikett- och datanoder till ursprungsordningen för kodbeviset. Det externa löftet bevisas inte av Z3.
+- `movable` är ett löfte om att alla angivna dataobjekt används oberoende via sina symboler, även i annan kod. Inga numeriska adresser, inbördes avstånd, sektionsnamn eller dold extra justering får vara observerbara. Endast den första kvalificerade datasektionen bearbetas. Den måste ha explicit justering och en följd av minst två par med etikett och rådata utan relokeringar. Varje etikett måste vara godkänd och varje objekt uppta en multipel av justeringen. AGM prövar bytevis sortering i båda riktningar, sortering från sista byte för minst tre objekt och en delning i två sektioner med samma rättigheter och justering. Verifieraren återför enbart de exakt konstruerade permutationerna av oförändrade etikett- och datanoder till ursprungsordningen för kodbeviset. Det externa löftet bevisas inte av Z3.
 - `reorderObjects` kräver att indataobjektens ordning får bytas utan ändrad symbolupplösning eller andra observerbara effekter. AGM kan byta plats på ett föregående startobjekt och `code.obj` i båda kommandona. Kända layoutberoenden och indirekta överföringar blockerar omordningen. Använd samma objektordning vid reproduktion av en vald fil med suffixet `/reordered`.
 
 ### Resultat med Crinkler 3.0b
@@ -987,6 +987,20 @@ varje prov, inklusive justering och hoppavstånd. Diagnostiken skiljer mellan
 motexempel, oavgjorda bevis, skyddad källa och utebliven nettovinst.
 För 4klang gäller kommandona ovan för Win32. Win64 stöder kontraktet för
 flyttbar kod utan de extra Win32-villkoren för minne, returflaggor och x87.
+
+## Fas 41 – Crinkler-styrd optimering
+
+`order-value` och `order-register` sorterar sammanhängande MOV-instruktioner med omedelbara värden efter konstant respektive målregister. Registren måste vara oberoende. En etikett eller minnesåtkomst bryter följden. Sökningen kan kombinera ordningen med registerbyten och befintliga blockplaceringar. För minst tre flyttbara dataobjekt kan `suffix-data` gruppera liknande slutbyte genom att jämföra objekten bakifrån. Innehållet i varje objekt bevaras.
+
+AGM rangordnar verifierade kandidater efter modellens uppskattade bitantal och provlänkar inom byggbudgeten. Originalet mäts först. Både vanlig och packad körning måste ge väntad returkod. En kandidat måste slå den hittills minsta filen även vid upprepade mätningar. Vid lika storlek behålls det tidigare valet.
+
+Ange `AGM_CRINKLER` enligt fas 35 och kör från projektroten på Windows.
+
+```powershell
+./gradlew.bat test --tests "*AsmCompressionTest" optionalTest --tests "*AsmLinkedSizeTest"
+```
+
+Med Crinkler 3.0b och `/COMPMODE:INSTANT` gjordes en mätning per variant. I ordningstestet gav originalet och `order-value` 472 byte, medan byte av ECX och EDX gav 473 byte. Alla sex byggen gav returkod 23. I datatestet gav originalet, `suffix-data`, `split-data` och `reverse-data` 478 byte och returkod 788. Båda testerna behöll originalet. Endast projektets egna testprogram kördes. Den externa NASM-samlingen mäts separat före länkning.
 
 ## Verifiering
 

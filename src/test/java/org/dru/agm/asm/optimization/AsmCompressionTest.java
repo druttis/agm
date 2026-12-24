@@ -33,6 +33,34 @@ class AsmCompressionTest {
     }
 
     @Test
+    void independentMoveOrder() {
+        final var p = parse(BITS32, "mov edx,4\nmov ecx,2\nmov eax,3\nret");
+        for (final var pass : List.of("order-value", "order-register")) {
+            assertEquals(EQUIVALENT, check(p, pass));
+            final var sorted = apply(p, pass);
+            assertSame(sorted, apply(sorted, pass));
+            for (final var middle : List.of("mov cl,1", "mov eax,ecx", "mov eax,[ebx]", "point: mov eax,1")) {
+                final var blocked = parse(BITS32, "mov ecx,2\n" + middle + "\nret");
+                assertSame(blocked, apply(blocked, pass));
+            }
+        }
+        assertEquals(EQUIVALENT, check(parse(BITS32,
+                "mov esi,3\nmov edi,5\nlea eax,[esi+edi*2]\nmov esi,0\nmov edi,0\nret"), "swap-ESI-EDI"));
+    }
+
+    @Test
+    void suffixLayoutRequiresIndependentObjects() {
+        final var p = parse(BITS32, "ret\nsection .data data align=4\na: dd 258\nb: dd 3\nc: dd 513");
+        final var layout = new AsmMovableData(p, Set.copyOf(p.symbols().symbols().values()));
+        final var passes = new ArrayList<AsmOptimizer.Pass>();
+        layout.addPasses(passes);
+        final var next = passes.stream().filter(pass -> pass.name().equals("suffix-data"))
+                .findFirst().orElseThrow().transform().apply(p);
+        assertEquals("b", ((AsmLabelNode) next.sections().getLast().children().getFirst()).symbol().name());
+        assertEquals(p.sections(), layout.canonical(next).sections());
+    }
+
+    @Test
     void registerAndSibChangesNeedIdenticalLiveOutputs() {
         final var p = parse(BITS32, "mov ecx,2\nmov edx,4\nlea eax,[ecx+edx*4+8]\nmov ecx,0\nmov edx,0\nret\n");
         assertEquals(EQUIVALENT, check(p, "swap-ECX-EDX"));

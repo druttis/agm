@@ -123,6 +123,60 @@ class AsmLinkedSizeTest {
     }
 
     @Test
+    void compareInstructionOrderAndRegisters() throws Exception {
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("order.asm"), """
+                global _sample
+                _sample:
+                    mov edx,17
+                    mov ecx,3
+                    lea eax,[edx+ecx*2]
+                    mov ecx,0
+                    mov edx,0
+                    ret
+                """));
+        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                new AsmCompressedSize.Options(24, 8), tools("", 1), temp, 23);
+        System.out.println("Order experiment " + result.summary());
+        assertTrue(result.ranking().stream().anyMatch(e -> e.path().contains("order-value")));
+        assertTrue(result.ranking().stream().anyMatch(e -> e.path().contains("swap-ECX-EDX")));
+        verifySelection(result);
+    }
+
+    @Test
+    void compareSuffixes() throws Exception {
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("suffix.asm"), """
+                global _sample,_a,_b,_c
+                section .text
+                _sample: ret
+                section .data data align=4
+                _a: dd 258
+                _b: dd 3
+                _c: dd 516
+                """));
+        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        final var symbols = p.symbols().symbols();
+        final var options = new AsmCompressedSize.Options(8, 5, Set.of(), Optional.empty(),
+                Set.of(symbols.get("_a"), symbols.get("_b"), symbols.get("_c")), false);
+        final var tools = tools("extern _a,_b,_c\nadd eax,[_a]\nsub eax,[_b]\nadd eax,[_c]", 1);
+        final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                options, tools, temp, 788);
+        System.out.println("Suffix experiment " + result.summary());
+        assertTrue(result.linked().measurements().stream().anyMatch(m -> m.path().endsWith("/suffix-data")));
+        verifySelection(result);
+    }
+
+    private static void verifySelection(final AsmCompressedSize result) throws IOException {
+        final var measured = result.linked().measurements();
+        assertTrue(measured.stream().allMatch(AsmLinkedSize.Measurement::accepted), result::summary);
+        assertEquals(result.ranking().stream().limit(measured.size()).map(AsmCompressedSize.Estimate::path).toList(),
+                measured.stream().map(AsmLinkedSize.Measurement::path).toList());
+        final long best = measured.stream().mapToLong(m -> m.sizes().getMax()).min().orElseThrow();
+        assertEquals(best, Files.size(result.linked().executable().orElseThrow()));
+        if (best == measured.getFirst().sizes().getMin()) assertEquals("original", result.linked().selected());
+    }
+
+    @Test
     void compareShortlistWithBranchAndConstants() throws Exception {
         final var tools = tools("", 1);
         final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("branches.asm"), """

@@ -563,5 +563,5 @@ körningen, 29 var oförändrade och ingen växte. De två 4klang-varianterna ga
 
 ### Fas 41 – Crinkler-styrd optimering
 
-- [ ] Pröva alternativa instruktionsordningar, registerval och placeringar av kod och data som ger fler återkommande bytesekvenser.
-- [ ] Rangordna kandidater med kompressionsmodellen och provlänka de mest lovande med Crinkler. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.
+- [x] Pröva alternativa instruktionsordningar, registerval och placeringar av kod och data som ger fler återkommande bytesekvenser.
+- [x] Rangordna kandidater med kompressionsmodellen och provlänka de mest lovande med Crinkler. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.

@@ -44,6 +44,8 @@ Tre små Win32-program länkades med Crinkler 3.0b före och efter optimering. `
 | Registerflytt | 7 → 5 B | 468 B | 465 B (−3) | 465 B (−3) |
 | Hopp och konstanter | 23 → 21 B | 477 B | 475 B (−2) | 475 B (−2) |
 
+I fas 41 behöll AGM originalet i båda de nya Win32-testerna. För instruktionsordning och registerval gav sex provlänkningar **472–474 B** inklusive originalet på **472 B**. Även varianten som minskade objektets kod från 24 till 21 byte blev en byte större efter packning. För tre flyttbara dataobjekt gav alla fyra placeringarna **478 B**. Nettovinsten blev **0 byte** i båda fallen.
+
 Mätningarna gjordes på Windows x64 med JDK 25 och NASM 3.02. Se [filurval och låsta revisioner](scripts/corpus38.txt) samt [körinstruktioner och mätvillkor](INSTRUCTIONS.md) för att upprepa testerna.
 
 ## Installation på Windows x64

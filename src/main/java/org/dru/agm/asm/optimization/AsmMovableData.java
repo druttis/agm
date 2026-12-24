@@ -40,6 +40,22 @@ final class AsmMovableData {
                 items.sort((a, b) -> Arrays.compareUnsigned(a.data.bytes(), b.data.bytes()));
                 result.add(new Variant("group-data", i, source, List.of(source.withChildren(nodes(items)))));
                 result.add(new Variant("reverse-data", i, source, List.of(source.withChildren(nodes(items.reversed())))));
+                if (items.size() > 2) {
+                    // For little-endian arrays, similar high bytes often occur at the end.
+                    final var suffixes = new ArrayList<>(items);
+                    final var keys = new IdentityHashMap<Item, byte[]>();
+                    for (final var item : items) {
+                        final var bytes = item.data.bytes();
+                        for (int l = 0, r = bytes.length - 1; l < r; l++, r--) {
+                            final byte tmp = bytes[l];
+                            bytes[l] = bytes[r];
+                            bytes[r] = tmp;
+                        }
+                        keys.put(item, bytes);
+                    }
+                    suffixes.sort((a, b) -> Arrays.compareUnsigned(keys.get(a), keys.get(b)));
+                    result.add(new Variant("suffix-data", i, source, List.of(source.withChildren(nodes(suffixes)))));
+                }
                 if (program.sections().stream().noneMatch(s -> s.section().name().equalsIgnoreCase(".agmD"))) {
                     final var split = new AsmSection(".agmD", source.section().flags(), source.section().alignment());
                     final int mid = items.size() / 2;

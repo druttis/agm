@@ -55,6 +55,9 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
         proofs.put("original", "reference");
         for (final var trial : linked.objectSearch().trials())
             proofs.put(trial.path(), trial.verification().toString());
+        for (final var trial : linked.objectSearch().trials())
+            if (trial.verification().result() != AsmSymbolic.Result.EQUIVALENT)
+                lines.add("Rejected " + trial.path() + " " + trial.verification());
         if (linked.objectSearch().trials().isEmpty()) lines.add(linked.objectSearch().reason());
         for (final var m : linked.measurements()) {
             final var estimate = byPath.get(m.path());
