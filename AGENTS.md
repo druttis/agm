@@ -588,9 +588,9 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 45 – Symbolisk verifiering av globala och externa symboler
 
-- [ ] Modellera globala ingångar, symboladresser, relokeringar och möjliga överlapp mellan minnesområden.
-- [ ] Koppla externa anrop och data till uttryckliga kontrakt. Testa bevisad ekvivalens, motexempel och oavgjorda fall när underlag saknas.
-- [ ] Kör verifieringen på nytt för SDNA och Fluxerator och redovisa vilka ingångar som täcks och vilka antaganden som återstår.
+- [x] Modellera globala ingångar, symboladresser, relokeringar och möjliga överlapp mellan minnesområden.
+- [x] Koppla externa anrop och data till uttryckliga kontrakt. Testa bevisad ekvivalens, motexempel och oavgjorda fall när underlag saknas.
+- [x] Kör verifieringen på nytt för SDNA och Fluxerator och redovisa vilka ingångar som täcks och vilka antaganden som återstår.
 
 ### Fas 46 – Fördjupad Crinkler-optimering
 

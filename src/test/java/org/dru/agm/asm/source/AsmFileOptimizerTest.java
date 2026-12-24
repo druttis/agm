@@ -71,7 +71,7 @@ class AsmFileOptimizerTest {
     @Test
     @Tag("native")
     void strictSaveAndPreview() throws IOException {
-        final var text = "global entry\nentry:\n  mov eax,eax\n  ret\n";
+        final var text = "extern helper\nglobal entry\nentry:\n  mov eax,eax\n  call helper\n  ret\n";
         final var input = Files.writeString(dir.resolve("strict.asm"), text);
         final var output = Files.writeString(dir.resolve("result.asm"), "keep");
         final var file = input.toString();
@@ -82,6 +82,10 @@ class AsmFileOptimizerTest {
         cli(1, file, "--strict", "--output-mode", "expanded", "--in-place");
         assertEquals(text, Files.readString(input));
         assertEquals("keep", Files.readString(output));
+        Files.writeString(input, "global entry\nentry:\n  mov eax,eax\n  ret\n");
+        assertTrue(cli(0, file, "--strict", "--output-mode", "expanded", "-o", output.toString())
+                .contains("PROVED"));
+        assertFalse(Files.readString(output).contains("mov"));
         Files.writeString(input, "mov eax,eax\nret\n");
         assertTrue(cli(0, file, "--strict", "--goal", "size", "-o", output.toString()).contains("PROVED"));
         assertEquals("ret", Files.readString(output).strip());

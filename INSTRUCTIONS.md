@@ -342,7 +342,7 @@ Flyttalsmodellen stöder skalär och packad addition, subtraktion, multiplikatio
 
 ## Verifierad sökning och regressioner (fas 22)
 
-`AsmVerification.check(original, candidate, limits)` kontrollerar två program för samma mål. `summary()` redovisar modell, antaganden, mål, gränser, orsak och verifieringstid. Modellen omfattar fas 18:s platta heltalskod med en ingång, lokala etiketter och RET som utgång. Alla heltalsregister, aritmetiska flaggor inklusive definierbarhet, minnesbyte, minnesfel och vald utgång observeras. Inga stackbyte antas privata.
+`AsmVerification.check(original, candidate, limits)` kontrollerar två program för samma mål. `summary()` redovisar modell, antaganden, mål, gränser, orsak och verifieringstid. Modellen omfattar fas 18:s platta heltalskod med RET som utgång. Fas 45 lägger till globala ingångar och uttryckliga kontrakt. Alla heltalsregister, aritmetiska flaggor inklusive definierbarhet, minnesbyte, minnesfel och vald utgång observeras. Inga stackbyte antas privata.
 
 | Utfall | Innebörd |
 | --- | --- |
@@ -1040,8 +1040,8 @@ utrymme utan att initiera minne.
 Testet sparar båda varianterna i en temporär katalog och assemblerar dem igen
 med NASM. Båda behöll källtexten byte för byte. Jämförelsen av Win32-objekt
 omfattar sektioner, BSS-storlek, symboler och relokeringar. Den symboliska
-helmodulskontrollen ger `INCONCLUSIVE` eftersom modellen bara stöder lokala
-symboler. Inga EXE-storlekar eller körresultat ingår i dessa mätningar.
+helmodulskontrollen ger `INCONCLUSIVE`. Se fas 45 för orsaker per modul.
+Inga EXE-storlekar eller körresultat ingår i dessa mätningar.
 
 ## Fas 43 – Crinkler för hela Win32-projekt
 
@@ -1099,6 +1099,64 @@ inklusive COFF-metadata, tre EXE-storlekar, skillnaden mot originalet,
 verifieringsstatus och SHA-256. Testet kontrollerar Win32-formatet utan att
 köra demoprogrammen. Resultaten gäller dessa reproducerade byggen och
 redovisas i [README.md](README.md#crinkler-på-hela-win32-projekt).
+
+## Fas 45 – Globala ingångar och externa kontrakt
+
+`AsmVerification.globalEntries(program)` listar globala etiketter och funktioner
+i exekverbara sektioner. `check` jämför den fysiska starten och varje sådan
+ingång med samma symbol på båda sidor. Gränserna gäller per ingång och ett
+syntetiskt hopp till en namngiven ingång kostar ett steg. Z3 måste utesluta
+avvikelser vid samtliga ingångar för `PROVED`. Vid `COUNTEREXAMPLE` har
+emulatorn återspelat avvikelsen från ingången i rapporten.
+
+Använd `AsmVerification.check(original, candidate, limits, contracts)` för att
+ange ett `AsmLinkContracts` i Java. Här betecknar `one` och `two` två
+datasymboler och `helper` en extern funktion med den fullständiga synliga
+effekten `effect` av typen `AsmSequence`.
+
+```java
+final var fixed = new AsmLinkContracts(Map.of(one, 100L, two, 103L), Map.of(helper, effect));
+final var symbolic = new AsmLinkContracts(Map.of(), Map.of(helper, effect),
+        Map.of(one, AsmRegister.ESI, two, AsmRegister.EDI));
+```
+
+I det första fallet överlappar ett dubbelord vid `one` en byte vid `two`.
+Beviset gäller just de angivna adresserna. I det andra fallet representerar
+två oanvända ingångsregister oberoende 32-bitarsadresser. Z3 prövar även
+identiska och delvis överlappande placeringar i samma byteadresserade minne.
+Om koden eller anropskontraktet använder dessa register eller delregister
+avstår verifieraren. Vid motexempel finns adresserna i startregistren.
+
+Win32-modellen löser absoluta DIR32-referenser med addend modulo 2³² för
+minnesoperander och adressladdningar med MOV. En symbolisk bas måste få plats
+i adressuttrycket. Modellen kräver en exekverbar sektion. Övriga sektioner
+måste delas oförändrade mellan träden och sakna inbäddade relokeringar.
+Direkta externa CALL utan addend får en atomär sammanfattning av alla
+observerbara effekter inklusive eventuella stack- och minnesändringar.
+Anroparen ansvarar för att kontraktet motsvarar den externa funktionen.
+Saknade kontrakt, indirekta anrop och kod utanför heltalsmodellen ger
+`INCONCLUSIVE`. CLI använder inga antagna adresser eller anropskontrakt.
+
+### Verifieringsresultat för demokoden
+
+Med `AGM_DEMOS` och `AGM_CORPUS` enligt fas 43 körs kontrollerna med
+`./gradlew.bat optionalTest --tests "*AsmCorpusTest.demos" --tests "*AsmCorpusTest.corpus"`.
+Se `strictReason` i `build/demos.tsv` och `build/corpus38.tsv`. Gränsen var
+1 024 steg och 128 vägar per ingång. Inga externa kontrakt angavs.
+
+| Modul | Globala kodingångar | Första hinder före Z3 |
+|---|---|---|
+| SDNA main.asm | `_main` | Saknar kontrakt för `_SetProcessDPIAware@0` |
+| SDNA 4klang.asm | `_4klang_render@4` | Saknar adress för `channel_gain` |
+| Fluxerator 4klang.asm | 15 enligt listan nedan | Flera exekverbara sektioner |
+| Fluxerator minirocket.asm | `_minirocket_sync@8` | Saknar adress för `row_data` |
+
+Fluxerators 4klang exponerar `_FloatRandomNumber@0`, `_Power@0` och
+`__4klang_render@4` samt tolv ingångar med mönstret `_go4k<NAMN>_func@0`
+för ENV, VCO, VCF, DST, DLL, FOP, FST, FLD, FSTG, PAN, OUT och ACC.
+Samtliga fyra moduler stannade före symbolisk exekvering. Av 18 identifierade
+ingångar fick alltså 0 bevis och 0 motexempel. Fler hinder kan återstå.
+Crinklers kandidatsökning använder fortfarande sina separata layoutkrav från fas 43.
 
 ## Verifiering
 

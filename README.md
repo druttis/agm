@@ -84,7 +84,9 @@ Båda optimeringsmålen behöll därför originalet. Demoprogrammen kördes inte
 
 Storlekarna gäller enskilda objekt före länkning. Fluxerator ingår i de 94 referensfilerna. [SDNA och Sk8 körs separat](INSTRUCTIONS.md#valfria-demotester) och påverkar inte totalsumman.
 
-För SDNA gav både strikt och lokal storleksoptimering **12 702 → 12 702 B (0 B sparade)**. AGM behöll originalkällorna byte för byte. Den symboliska verifieringen av hela modulerna är oavgjord eftersom de innehåller icke-lokala symboler.
+För SDNA gav både strikt och lokal storleksoptimering **12 702 → 12 702 B (0 B sparade)**. AGM behöll originalkällorna byte för byte.
+
+Den symboliska verifieringen i fas 45 identifierade **18 globala kodingångar** i SDNA och Fluxerator. Ingen fick ett fullständigt bevis. Första hindren var ett saknat anropskontrakt, saknade dataadresser och flera kodsektioner. [Verifieringsrapporten](INSTRUCTIONS.md#fas-45--globala-ingångar-och-externa-kontrakt) redovisar varje modul.
 
 ## Installation på Windows x64
 
