@@ -75,6 +75,55 @@ class AsmCorpusTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "AGM_PROJECT_OBJECTS", matches = "1")
+    void projectObjects() throws Exception {
+        final var pointer = Path.of("build/project-objects.txt");
+        Files.writeString(pointer, "incomplete");
+        final var root = Files.createTempDirectory(Path.of("build"), "project-objects-");
+        final var rows = new ArrayList<String>();
+        final var format = AsmNasmFormat.WIN32;
+        final var target = new AsmTarget(AsmMode.BITS32, EnumSet.allOf(AsmFeature.class));
+        for (final var name : List.of("SDNA/sdna/main.asm", "SDNA/sdna/4klang.asm",
+                "fluxerator/src/4klang.asm", "fluxerator/src/minirocket.asm")) {
+            final boolean sdna = name.startsWith("SDNA/");
+            final var base = Path.of(System.getenv(sdna ? "AGM_DEMOS" : "AGM_CORPUS")).toAbsolutePath();
+            final var input = base.resolve(name);
+            final var options = new AsmPreprocessorVisitor.Options(Map.of(),
+                    sdna ? List.of(input.getParent()) : List.of(input.getParent(), base));
+            final var dir = root.resolve(name);
+            final var original = dir.resolve("original");
+            assemble(input, original, format, options, false);
+            final var expansion = AsmPreprocessorVisitor.preprocess(AsmSourceFile.read(input), options);
+            final var program = AsmNasmParser.parse(expansion, target).program();
+            AsmValidationVisitor.validate(program);
+            for (final var goal : List.of(AsmOptimizationGoal.SIZE, AsmOptimizationGoal.COMPRESSED_SIZE)) {
+                final var budget = new AsmCompressedSize.Options(24, 8);
+                final var ranking = AsmCompressedSize.rank(program, format, goal, budget);
+                assertEquals("original", ranking.estimates().getFirst().path());
+                int index = 0;
+                for (final var estimate : ranking.estimates().stream().limit(budget.maxRuns()).toList()) {
+                    final var variant = dir.resolve(goal.name()).resolve(Integer.toString(index++));
+                    final var candidate = ranking.programs().get(estimate.source());
+                    final var text = AsmNasmWriterVisitor.generate(candidate, format);
+                    Files.createDirectories(variant);
+                    final var source = Files.writeString(variant.resolve("generated.asm"), text);
+                    assemble(source, variant, format, new AsmPreprocessorVisitor.Options(Map.of(), List.of()), false);
+                    final var object = variant.resolve("module.obj");
+                    assertEquals(estimate.bytes(), AsmInstructionSize.initializedBytes(object, format).length);
+                    if (candidate == program) AsmKlangTest.compare(original, variant, true);
+                    final var proof = candidate == program ? ranking.search().reason() : ranking.search().trials()
+                            .stream().filter(t -> t.path().equals(estimate.source())).findFirst().orElseThrow()
+                            .verification().toString();
+                    rows.add(String.join("\t", name, goal.name(), estimate.path(), root.relativize(object).toString(),
+                            proof.replaceAll("[\\r\\n\\t]+", " "), Long.toString(estimate.bytes())));
+                }
+            }
+        }
+        Files.write(root.resolve("objects.tsv"), rows);
+        Files.writeString(pointer, root.getFileName().toString());
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named = "AGM_DEMOS", matches = ".+")
     void demos(@TempDir final Path temp) throws Exception {
         final var rows = measure(temp, "AGM_DEMOS", "demos");

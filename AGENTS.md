@@ -576,9 +576,9 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 43 – Crinkler-benchmarks med SDNA och Fluxerator
 
-- [ ] Dokumentera reproducerbara Win32-byggen för båda projekten med låsta revisioner, verktygsversioner, beroenden, genererade filer och länkflaggor.
-- [ ] Provlänka hela projekten med Crinkler före optimering samt med `SIZE` och `COMPRESSED_SIZE`. Använd samma inställningar och oförändrade övriga objekt i varje jämförelse.
-- [ ] Upprepa mätningarna och redovisa objektstorlek, EXE-storlek, variation, sparade byte och verifieringsstatus per projekt i README.md. Dokumentera hur resultaten återskapas i INSTRUCTIONS.md.
+- [x] Dokumentera reproducerbara Win32-byggen för båda projekten med låsta revisioner, verktygsversioner, beroenden, genererade filer och länkflaggor.
+- [x] Provlänka hela projekten med Crinkler före optimering samt med `SIZE` och `COMPRESSED_SIZE`. Använd samma inställningar och oförändrade övriga objekt i varje jämförelse.
+- [x] Upprepa mätningarna och redovisa objektstorlek, EXE-storlek, variation, sparade byte och verifieringsstatus per projekt i README.md. Dokumentera hur resultaten återskapas i INSTRUCTIONS.md.
 
 ### Fas 44 – Utökad instruktionstäckning för SSE till SSSE3
 

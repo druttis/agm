@@ -12,11 +12,11 @@ import java.util.*;
 
 import static org.dru.agm.asm.optimization.AsmOptimizationGoal.*;
 
-/** Trusted fixtures only. Stage one estimates verified COFF payloads. Stage two runs both executables. */
+/** Rank COFF candidates without execution. Only use search with trusted fixtures as it runs both executables. */
 public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, List<Estimate> ranking,
                                 long elapsedNanos, int maxRuns) {
     public record Estimate(String path, long bytes, double bits, boolean reversedObjects) {
-        String source() {
+        public String source() {
             return reversedObjects ? path.substring(0, path.lastIndexOf('/')) : path;
         }
     }
@@ -99,15 +99,18 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
         return copy;
     }
 
-    public static AsmCompressedSize search(final AsmProgramNode original, final AsmNasmFormat format,
-                                           final AsmOptimizationGoal goal, final Options options,
-                                           final Tools tools, final Path output, final int expectedExit)
-            throws IOException, InterruptedException {
+    /** Verified candidates plus the reference, without linking or executing any program. */
+    public record Ranking(AsmGlobalSize search, Map<String, AsmProgramNode> programs, List<Estimate> estimates) {
+        public Ranking {
+            programs = Map.copyOf(programs);
+            estimates = List.copyOf(estimates);
+        }
+    }
+
+    public static Ranking rank(final AsmProgramNode original, final AsmNasmFormat format,
+                               final AsmOptimizationGoal goal, final Options options) {
         if (format == AsmNasmFormat.BIN || goal != COMPRESSED_SIZE && goal != SIZE)
             throw new IllegalArgumentException("Expected COFF and SIZE or COMPRESSED_SIZE");
-        if (options.maxRuns() < tools.repetitions())
-            throw new IllegalArgumentException("Budget must include all reference repetitions");
-        final long start = System.nanoTime();
         final var programs = new LinkedHashMap<String, AsmProgramNode>();
         programs.put("original", original);
         final var layout = goal == COMPRESSED_SIZE
@@ -121,8 +124,6 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
                 });
         final boolean reorder = goal == COMPRESSED_SIZE && options.reorderObjects()
                 && AsmModuleCheck.restriction(original).isEmpty();
-        final var reversed = reorder ? new Tools(swapInputs(tools.plain()), swapInputs(tools.packed()),
-                tools.repetitions(), tools.timeoutSeconds()) : tools;
         final var ranked = new ArrayList<Estimate>();
         for (final var path : programs.keySet()) {
             final var estimate = costs.get(path);
@@ -132,6 +133,23 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
         // Always run the baseline first, independent of its model score.
         ranked.subList(1, ranked.size()).sort(goal == SIZE ? Comparator.comparingLong(Estimate::bytes)
                 : Comparator.comparingDouble(Estimate::bits).thenComparing(Estimate::reversedObjects));
+        return new Ranking(search, programs, ranked);
+    }
+
+    public static AsmCompressedSize search(final AsmProgramNode original, final AsmNasmFormat format,
+                                           final AsmOptimizationGoal goal, final Options options,
+                                           final Tools tools, final Path output, final int expectedExit)
+            throws IOException, InterruptedException {
+        if (options.maxRuns() < tools.repetitions())
+            throw new IllegalArgumentException("Budget must include all reference repetitions");
+        final long start = System.nanoTime();
+        final var ranking = rank(original, format, goal, options);
+        final var search = ranking.search();
+        final var programs = ranking.programs();
+        final var ranked = ranking.estimates();
+        final var reversed = ranked.stream().anyMatch(Estimate::reversedObjects)
+                ? new Tools(swapInputs(tools.plain()), swapInputs(tools.packed()),
+                tools.repetitions(), tools.timeoutSeconds()) : tools;
         Files.createDirectories(output);
         final var measurements = new ArrayList<Measurement>();
         Measurement best = null;

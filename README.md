@@ -48,6 +48,30 @@ I fas 41 behöll AGM originalet i båda de nya Win32-testerna. För instruktions
 
 Mätningarna gjordes på Windows x64 med JDK 25 och NASM 3.02. Se [filurval och låsta revisioner](scripts/corpus38.txt) samt [körinstruktioner och mätvillkor](INSTRUCTIONS.md) för att upprepa testerna.
 
+### Crinkler på hela Win32-projekt
+
+Med Crinkler 3.0b i läget **SLOW** ryms båda byggena inom 4 096 byte.
+SDNA har 14 byte till godo och Fluxerator 28 byte. Bytet från INSTANT
+till SLOW sparade 109 respektive 119 byte. **AGM sparade 0 byte** i båda profilerna.
+
+| Projekt | Crinkler | OBJ totalt | EXE original | EXE med SIZE | EXE med COMPRESSED_SIZE | Variation |
+|---|---|---:|---:|---:|---:|---:|
+| SDNA | INSTANT | 35 048 B | 4 191 B | 4 191 B | 4 191 B | 0 B |
+| SDNA | SLOW | 35 048 B | 4 082 B | 4 082 B | 4 082 B | 0 B |
+| Fluxerator | INSTANT | 31 542 B | 4 187 B | 4 187 B | 4 187 B | 0 B |
+| Fluxerator | SLOW | 31 542 B | 4 068 B | 4 068 B | 4 068 B | 0 B |
+
+Varje EXE-storlek bygger på tre länkningar. OBJ totalt inkluderar COFF-metadata
+och för Fluxerator även de två C++-objekten. MSVC bäddar in sökvägar som kan
+påverka OBJ-storleken. [Byggprofil och körinstruktioner](INSTRUCTIONS.md#fas-43--crinkler-för-hela-win32-projekt)
+gäller de låsta källversionerna.
+
+AGM återgenererade matchande Win32-objekt för alla fyra ASM-moduler.
+Verifieringen av omskrivningar blev **oavgjord** för båda projekten.
+SDNA:s huvudprogram och båda Fluxerator-modulerna har layoutberoenden.
+SDNA:s 4klang-modul har observerbara adresser eller externa mål.
+Båda optimeringsmålen behöll därför originalet. Demoprogrammen kördes inte.
+
 ### Integrationstester med demokod
 
 | Win32-källa | Kod och initialiserade data | AGM efter preprocessing | AGM efter AST-generering |

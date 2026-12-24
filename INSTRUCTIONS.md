@@ -1043,6 +1043,63 @@ omfattar sektioner, BSS-storlek, symboler och relokeringar. Den symboliska
 helmodulskontrollen ger `INCONCLUSIVE` eftersom modellen bara stöder lokala
 symboler. Inga EXE-storlekar eller körresultat ingår i dessa mätningar.
 
+## Fas 43 – Crinkler för hela Win32-projekt
+
+Kör från projektroten på Windows x64 med JDK 25, NASM 3.02, Python 3.15 och Git.
+Använd Crinkler 3.0b för Win64 från [Crinklers utgåvor](https://github.com/runestubbe/Crinkler/releases)
+och [Shader Minifier 1.6.1](https://github.com/laurentlb/Shader_Minifier/releases/tag/1.6.1).
+[Mätskriptet](scripts/benchmark43.py) kontrollerar båda verktygens SHA-256.
+MSVC 14.52.37025 (Hostx64/x86) och Windows SDK 10.0.26100.0 krävs.
+Ange vid behov `AGM_MSVC` till katalogen som innehåller `bin/Hostx64/x86`
+och `AGM_SDK` till roten för Windows Kits 10.
+
+```powershell
+$env:AGM_CORPUS = Join-Path $PWD '.local/corpus38'
+$env:AGM_DEMOS = Join-Path $PWD '.local/demos'
+$env:AGM_CRINKLER = 'C:\tools\crinkler30b\Win64\Crinkler.exe'
+$env:AGM_PROJECT_OBJECTS = '1'
+python -I scripts/prepare-corpus.py
+if ($LASTEXITCODE) { throw 'Kontrollera källrevisionerna' }
+./gradlew.bat optionalTest --tests '*AsmCorpusTest.projectObjects'
+if ($LASTEXITCODE) { throw 'Objektjämförelsen misslyckades' }
+Copy-Item 'C:\tools\shader_minifier.exe' build/shader_minifier.exe
+python -I scripts/benchmark43.py --profile instant
+python -I scripts/benchmark43.py --profile slow
+```
+
+Byt verktygssökvägarna till de lokala installationerna. Kör om förberedelsen
+och objekttestet om någon källa eller ett verktyg ändras. Revisionslåsen finns
+i [demos.txt](scripts/demos.txt) och [corpus38.txt](scripts/corpus38.txt).
+
+* SDNA använder `main.asm` och `4klang.asm` med projektets `4klang.inc`.
+  Länkningen använder ingången `main` och exporterar båda GPU-symbolerna.
+* Fluxerator använder `main.cpp`, `4klang.asm`, `minirocket.asm` och `bitmap.cpp`
+  i den ordningen. Förberedelsen genererar `minirocket.inc` från `syncs.rocket`.
+  Skriptet använder samma spårnummer för `minirocket.h` och `shader_sync.frag`
+  med 14 instrument och 1920 × 1080. Shader Minifier skapar `shader.inl`.
+  MSVC kompilerar båda C++-objekten en gång per profil utan SYNC, CAPTURE
+  eller WINDOW. Alla varianter återanvänder dem. Ingången är `entrypoint`.
+* Båda använder NASM `-f win32` och Crinkler `/SUBSYSTEM:WINDOWS`.
+  INSTANT använder 100 hashförsök och 2 000 ordningsförsök. SLOW använder
+  300 respektive 9 000. Skriptet anger bibliotek, objektordning och övriga
+  flaggor per projekt. Jämför bara varianter inom samma projekt och profil.
+
+Originalet assembleras direkt från källan. `AsmCompressedSize.rank` söker
+med båda målen och högst 24 kandidater per modul. Referensen återgenereras
+via AST och jämförs med originalets COFF-sektioner, symboler och relokeringar.
+Upp till åtta alternativ inklusive referensen per modul går till länkning.
+Varje prov ändrar högst en modul. SIZE jämför initialiserade byte och
+COMPRESSED_SIZE kräver att den största mätningen slår den minsta för det
+tidigare valet. Ingen av de fyra modulerna fick en verifierad omskrivning.
+
+`build/project-objects.txt` anger katalogen under `build` med `objects.tsv`.
+Varje körning skriver en ny `links-*`-katalog med `commands.log`, EXE-filer
+och `results.tsv`. Där finns summan av de faktiska OBJ-filernas storlekar
+inklusive COFF-metadata, tre EXE-storlekar, skillnaden mot originalet,
+verifieringsstatus och SHA-256. Testet kontrollerar Win32-formatet utan att
+köra demoprogrammen. Resultaten gäller dessa reproducerade byggen och
+redovisas i [README.md](README.md#crinkler-på-hela-win32-projekt).
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.
