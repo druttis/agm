@@ -1198,6 +1198,60 @@ regler och kombinationen, alla tre gånger. Inga demoprogram startas.
 Det separata Win32-testet kör både vanlig och packad kod med en startmodul
 som läser fyra exporterade datasymboler. Gradles testlogg visar varje utfall.
 
+## Fas 47 – Automatisk kombinationssökning
+
+`AsmAnnealing.search` är ett valbart Java-API för betrodda COFF-program.
+Det bygger och **kör** både vanlig och packad kod. Använd fas 43:s separata
+byggskript för externa demoprojekt. Följande exempel förutsätter ett validerat
+Win32-program, länkverktyg, en utdatakatalog och en känd returkod.
+
+```java
+final var budget = new AsmAnnealing.Budget(47L, 48, 21, Duration.ofMinutes(2));
+final var result = AsmAnnealing.search(program, AsmNasmFormat.WIN32, movable,
+        AsmAnnealing.Strategy.ANNEAL, budget, tools, output, expectedExit, () -> false);
+System.out.println(result.summary());
+```
+
+`movable` har samma kontrakt som i fas 46. Använd `Set.of()` när inga objekt
+får flyttas. Ange mål, format, symboler, verktyg och indata på nytt vid en
+omkörning. Håll startobjekt, bibliotek och verktyg oförändrade under sökningen.
+
+* `SWEEP` prövar de fem reglerna från fas 46 var för sig och sedan tillsammans.
+  `ANNEAL` växlar en slumpmässigt vald regel i taget. Varje kombination byggs
+  från originalet i samma ordning. Fem regler ger högst 32 kombinationer.
+* Kostnaden är största uppmätta EXE-storlek. Lika eller lägre kostnad accepteras
+  som nästa sökposition. En ökning med d byte accepteras med sannolikheten
+  `exp(-d/T)`. Temperaturen sjunker geometriskt från 2 till 0,05 över
+  kandidatbudgeten. En större fil kan aldrig bli slutvalet. Den nya kandidatens
+  största mätning måste understiga den tidigare vinnarens minsta mätning.
+* Varje förslag förbrukar kandidatbudget även vid avslag eller cacheträff.
+  Identisk genererad NASM-källa återanvänder mätningen inom en sökning.
+  Länkbudgeten räknar startade byggomgångar inklusive originalet. Varje omgång
+  omfattar NASM, vanlig länkning, Crinkler och kontroll av båda returkoderna.
+  Sökningen påbörjar bara serier som ryms i den återstående länkbudgeten.
+* Tidsgräns och avbrottssignal kontrolleras mellan förslag och före varje
+  byggomgång. Pågående verifiering eller bygge kan därför överskrida tiden.
+  Verktygens separata tidsgränser gäller under bygget. Vid avbrott behålls
+  bästa fullständigt mätta kandidat. Om referensen saknas eller underkänns
+  returneras originalträdet med tomt `best()`.
+
+Varje anrop skapar en egen katalog i `result.directory()`. `search.log`
+innehåller frö, budget, verktyg, regelval, verifieringsbesked, cacheträffar,
+mätkataloger och slutval. `best.asm` innehåller den valda källan när referensen
+godkänts. Varje bygge sparar `code.asm`, objektfilen och verktygsloggarna.
+Samma frö återskapar sökvägen vid samma mätvärden och budget, förutsatt
+att tidsgränsen eller en avbrottssignal inte avslutar sökningen tidigare.
+
+För jämförelsen i README.md används samma Win32-test och startobjekt som
+i fas 46. Ange `AGM_CRINKLER` enligt fas 35 och kör följande kommando.
+
+```powershell
+./gradlew.bat optionalTest --tests "*AsmLinkedSizeTest.annealingBenchmark" --info
+```
+
+Raderna med `Phase47` visar söktid i nanosekunder inklusive verifiering,
+byggen och körningar. JUnit använder temporära kataloger som tas bort efter testet.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

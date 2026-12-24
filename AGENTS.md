@@ -600,9 +600,9 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 47 – Automatisk kombinationssökning
 
-- [ ] Inför reproducerbar sökning med valbart frö och budget för kandidater, tid och provlänkningar. Pröva simulerad glödgning (simulated annealing).
-- [ ] Återanvänd mätningar för identiska byggindata och logga hur den bästa verifierade kandidaten kan återskapas.
-- [ ] Jämför med fas 46 vid samma provlänkningsbudget. Redovisa slutstorlek, söktid och variation mellan frön. Testa avbrott och återgång till originalet.
+- [x] Inför reproducerbar sökning med valbart frö och budget för kandidater, tid och provlänkningar. Pröva simulerad glödgning (simulated annealing).
+- [x] Återanvänd mätningar för identiska byggindata och logga hur den bästa verifierade kandidaten kan återskapas.
+- [x] Jämför med fas 46 vid samma provlänkningsbudget. Redovisa slutstorlek, söktid och variation mellan frön. Testa avbrott och återgång till originalet.
 
 ### Fas 48 – NASM-kompatibilitet för återstående 61 referensfiler
 

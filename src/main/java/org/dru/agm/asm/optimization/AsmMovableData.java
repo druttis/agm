@@ -134,12 +134,18 @@ final class AsmMovableData {
     }
 
     private AsmProgramNode apply(final AsmProgramNode program, final Rules rule) {
-        final boolean all = rule == Rules.COMBINED;
+        return combine(program, rule == Rules.COMBINED
+                ? EnumSet.range(Rules.LIFETIME, Rules.SECTIONS) : EnumSet.of(rule));
+    }
+
+    AsmProgramNode combine(final AsmProgramNode program, final Set<Rules> selected) {
         var next = program;
-        if (all || rule == Rules.LIFETIME) next = AsmCompressionOrder.lifetime(next);
-        if (all || rule == Rules.SCHEDULE) next = AsmCompressionOrder.schedule(next);
-        if (all || rule == Rules.CODE) next = AsmCompressionPasses.shortFirst(next);
-        final var layout = layouts.getOrDefault(rule, all ? layouts.get(Rules.DATA) : null);
+        if (selected.contains(Rules.LIFETIME)) next = AsmCompressionOrder.lifetime(next);
+        if (selected.contains(Rules.SCHEDULE)) next = AsmCompressionOrder.schedule(next);
+        if (selected.contains(Rules.CODE)) next = AsmCompressionPasses.shortFirst(next);
+        final var data = selected.contains(Rules.DATA) ? layouts.get(Rules.DATA) : null;
+        final var layout = selected.contains(Rules.SECTIONS)
+                ? layouts.getOrDefault(data == null ? Rules.SECTIONS : Rules.COMBINED, data) : data;
         return layout == null ? next : layout.apply(next);
     }
 

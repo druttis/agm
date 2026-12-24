@@ -95,6 +95,25 @@ tre gånger med samma resultat och returkod 34.
 
 AGM behöll originalet även här. Se [regler och körinstruktioner](INSTRUCTIONS.md#fas-46--fördjupad-crinkler-optimering).
 
+### Fas 47 – simulerad glödgning
+
+Samma betrodda Win32-test som i fas 46 kördes med Crinkler 3.0b INSTANT.
+Varje sökning fick 48 förslag, två minuter och **21 provlänkningar**.
+Originalet mättes tre gånger och sex andra varianter tre gånger vardera.
+Fas 46:s jämförelse kördes med en gemensam referens för alla fem regler och kombinationen.
+
+| Sökning | Förslag | Cacheträffar | Söktid | Minsta godkända EXE |
+|---|---:|---:|---:|---:|
+| Fas 46, fast ordning | 6 | 0 | 10,00 s | 500 B |
+| Fas 47, frö 17 | 6 | 0 | 9,60 s | 500 B |
+| Fas 47, frö 47 | 7 | 1 | 9,68 s | 500 B |
+| Fas 47, frö 97 | 9 | 3 | 9,50 s | 500 B |
+
+**0 byte sparade och 0 byte variation mellan fröna.** Alla fyra sökningarna
+nådde länkbudgeten och behöll originalet. Tiderna avser en körning per rad
+inklusive verifiering och byggen. Testet täcker en del av de 32 möjliga
+regelkombinationerna. [Körinstruktioner och söklogg](INSTRUCTIONS.md#fas-47--automatisk-kombinationssökning).
+
 ### Integrationstester med demokod
 
 | Win32-källa | Kod och initialiserade data | AGM efter preprocessing | AGM efter AST-generering |

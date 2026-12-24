@@ -9,6 +9,7 @@ import org.dru.agm.asm.x86.*;
 import org.junit.jupiter.api.*;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.*;
 
 import static org.dru.agm.asm.verification.AsmSymbolic.Result.*;
@@ -30,6 +31,26 @@ class AsmCompressionTest {
         final var next = apply(program, name);
         assertNotSame(program, next);
         return AsmModuleCheck.compare(program, next, Set.of(), Optional.empty()).result();
+    }
+
+    @Test
+    void annealingHonorsTimeAndCancellationBeforeLaunchingTools(@org.junit.jupiter.api.io.TempDir final Path dir)
+            throws Exception {
+        final var program = parse(BITS32, "ret");
+        final var tools = new AsmLinkedSize.Tools(List.of("unused"), List.of("unused"), 2, 1);
+        final var strategy = AsmAnnealing.Strategy.ANNEAL;
+        final var format = org.dru.agm.asm.codegen.nasm.AsmNasmFormat.WIN32;
+        for (final boolean cancel : List.of(true, false)) {
+            final var result = AsmAnnealing.search(program, format, Set.of(), strategy,
+                    new AsmAnnealing.Budget(7, 10, 4, cancel ? Duration.ofMinutes(1) : Duration.ZERO),
+                    tools, dir, 0, () -> cancel);
+            assertEquals(cancel ? AsmAnnealing.Stop.CANCELLED : AsmAnnealing.Stop.TIME, result.stop());
+            assertSame(program, result.program());
+            assertEquals(0, result.links());
+            assertTrue(result.best().isEmpty());
+        }
+        assertThrows(IllegalArgumentException.class, () -> AsmAnnealing.search(program, format, Set.of(), strategy,
+                new AsmAnnealing.Budget(7, 10, 1, Duration.ofMinutes(1)), tools, dir, 0, () -> false));
     }
 
     @Test

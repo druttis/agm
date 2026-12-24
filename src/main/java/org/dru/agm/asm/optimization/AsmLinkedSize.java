@@ -100,12 +100,16 @@ public record AsmLinkedSize(AsmProgramNode program, String selected, Optional<Pa
                                final int expectedExit) throws IOException, InterruptedException {
         final var source = AsmNasmWriterVisitor.generate(program, format);
         final var runs = new ArrayList<Run>();
-        for (int i = 0; i < tools.repetitions(); i++) {
-            final var dir = Files.createTempDirectory(output.toAbsolutePath(), "agm-link-");
-            Files.writeString(dir.resolve("code.asm"), source);
-            runs.add(build(dir, format, tools, expectedExit));
-        }
+        for (int i = 0; i < tools.repetitions(); i++)
+            runs.add(measureOnce(source, format, tools, output, expectedExit));
         return new Measurement(path, bytes, runs);
+    }
+
+    static Run measureOnce(final String source, final AsmNasmFormat format, final Tools tools,
+                           final Path output, final int expectedExit) throws IOException, InterruptedException {
+        final var dir = Files.createTempDirectory(output.toAbsolutePath(), "agm-link-");
+        Files.writeString(dir.resolve("code.asm"), source);
+        return build(dir, format, tools, expectedExit);
     }
 
     private static Run build(final Path dir, final AsmNasmFormat format, final Tools tools,

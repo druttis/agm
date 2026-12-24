@@ -1,5 +1,6 @@
 package org.dru.agm.asm.verification;
 
+import org.dru.agm.asm.ast.AsmProgramNode;
 import org.dru.agm.asm.codegen.nasm.AsmNasmFormat;
 import org.dru.agm.asm.optimization.*;
 import org.dru.agm.asm.source.*;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -122,8 +124,7 @@ class AsmLinkedSizeTest {
         }
     }
 
-    @Test
-    void compareCompressionRules() throws Exception {
+    private static AsmProgramNode ruleProgram() {
         final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("rules.asm"), """
                 global _sample,_a,_b,_c,_d
                 _sample:
@@ -143,10 +144,78 @@ class AsmLinkedSizeTest {
                 _c: dd 5
                 _d: dd 7
                 """));
-        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        return AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+    }
+
+    private AsmLinkedSize.Tools ruleTools(final int repetitions) throws Exception {
+        return tools("extern _a,_b,_c,_d\nadd eax,[_a]\nsub eax,[_b]\nadd eax,[_c]\nsub eax,[_d]", repetitions);
+    }
+
+    @Test
+    void annealingBenchmark() throws Exception {
+        final var p = ruleProgram();
         final var symbols = p.symbols().symbols();
         final var movable = Set.of(symbols.get("_a"), symbols.get("_b"), symbols.get("_c"), symbols.get("_d"));
-        final var tools = tools("extern _a,_b,_c,_d\nadd eax,[_a]\nsub eax,[_b]\nadd eax,[_c]\nsub eax,[_d]", 3);
+        final var tools = ruleTools(3);
+        for (final long seed : List.of(0L, 17L, 47L, 97L)) {
+            final var strategy = seed == 0 ? AsmAnnealing.Strategy.SWEEP : AsmAnnealing.Strategy.ANNEAL;
+            final var result = AsmAnnealing.search(p, AsmNasmFormat.WIN32, movable, strategy,
+                    new AsmAnnealing.Budget(seed, 48, 21, Duration.ofMinutes(2)), tools, temp, 34, () -> false);
+            System.out.println("Phase47 " + result.summary());
+            assertEquals(21, result.links(), result::summary);
+            final var best = result.best().orElseThrow();
+            assertTrue(best.accepted());
+            final var dir = result.directory();
+            assertEquals(-1L, Files.mismatch(dir.resolve("best.asm"), best.runs().getFirst().directory().resolve("code.asm")));
+            assertTrue(Files.readString(dir.resolve("search.log")).contains(result.summary()));
+            final long baseline = result.reference().orElseThrow().sizes().getMin();
+            assertTrue(best.sizes().getMax() < baseline || result.program() == p);
+        }
+    }
+
+    @Test
+    void annealingStopsAndReusesMeasurements() throws Exception {
+        final var p = ruleProgram();
+        final var tools = ruleTools(1);
+        final var budget = new AsmAnnealing.Budget(47, 12, 16, Duration.ofMinutes(1));
+        final var strategy = AsmAnnealing.Strategy.ANNEAL;
+        final var format = AsmNasmFormat.WIN32;
+        final var failed = AsmAnnealing.search(p, format, Set.of(), strategy, budget, tools, temp, 35, () -> false);
+        assertEquals(AsmAnnealing.Stop.REFERENCE_FAILED, failed.stop());
+        assertTrue(failed.best().isEmpty());
+        assertSame(p, failed.program());
+        final var cancel = new java.util.concurrent.atomic.AtomicInteger();
+        final var stopped = AsmAnnealing.search(p, format, Set.of(), strategy, budget, tools, temp, 34,
+                () -> cancel.incrementAndGet() > 2);
+        assertEquals(AsmAnnealing.Stop.CANCELLED, stopped.stop());
+        assertEquals(1, stopped.links());
+        assertSame(p, stopped.program());
+        assertEquals(stopped.reference(), stopped.best());
+        final var empty = AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(
+                Path.of("empty.asm"), "global _sample\n_sample: ret\n")), p.target()).program();
+        final var basic = tools("", 1);
+        final var unsupported = AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(
+                Path.of("unsupported.asm"), "global _sample\n_sample: movzx eax,al\nmov edx,3\nret\n")), p.target()).program();
+        final var rejected = AsmAnnealing.search(unsupported, format, Set.of(), AsmAnnealing.Strategy.SWEEP,
+                budget, basic, temp, 17, () -> false);
+        assertTrue(rejected.trace().stream().anyMatch(line -> line.contains("INCONCLUSIVE") && line.contains("MOVZX")));
+        assertEquals(1, rejected.links());
+        assertSame(unsupported, rejected.program());
+        final var cached = AsmAnnealing.search(empty, format, Set.of(), strategy, budget, basic, temp, 17, () -> false);
+        assertEquals(AsmAnnealing.Stop.CANDIDATES, cached.stop());
+        assertEquals(1, cached.links());
+        assertEquals(12, cached.hits());
+        final var rerun = AsmAnnealing.search(empty, format, Set.of(), strategy, budget, basic, temp, 17, () -> false);
+        assertEquals(cached.trace().stream().filter(s -> s.contains("accept=")).toList(),
+                rerun.trace().stream().filter(s -> s.contains("accept=")).toList());
+    }
+
+    @Test
+    void compareCompressionRules() throws Exception {
+        final var p = ruleProgram();
+        final var symbols = p.symbols().symbols();
+        final var movable = Set.of(symbols.get("_a"), symbols.get("_b"), symbols.get("_c"), symbols.get("_d"));
+        final var tools = ruleTools(3);
         for (final var rule : AsmCompressedSize.Rules.values()) {
             if (rule == AsmCompressedSize.Rules.ALL) continue;
             final var options = new AsmCompressedSize.Options(1, 6, Set.of(), Optional.empty(), movable, false, rule);
