@@ -621,3 +621,11 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 - [x] Mät körtid och minnesanvändning för representativa projekt och jämför kodstorlek och packad storlek med tidigare referenser.
 - [x] Kör enhets-, NASM-, integrations- och distributionstester från en ren byggmiljö. Redovisa överhoppade tester och kvarvarande begränsningar.
 - [x] Verifiera installationsanvisningar, CLI-exempel, Java-API och licenser. Uppdatera README.md och versionshistoriken och bygg och provkör distributionspaketet för AGM 1.0.
+
+### Fas 51 – Uppstädning och offentlig lansering
+
+- [x] Flytta externa testprojekt till `.local/`, rensa gamla byggresultat och håll lokala IDE-inställningar utanför Git.
+- [x] Städa temporära installationer automatiskt efter lyckade och misslyckade distributionstester.
+- [x] Granska Git-historiken inför publicering och kontrollera den publicerade ZIP-filens kontrollsumma.
+- [x] Lägg till märken för CI, licens och version samt projektbeskrivning och ämnesord på GitHub.
+- [ ] Gör repot publikt och verifiera att releasen går att hämta utan inloggning.

@@ -1,5 +1,9 @@
 # AGM 1.0.0
 
+[![CI](https://github.com/druttis/agm/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/druttis/agm/actions/workflows/ci.yml)
+[![Licens MIT](https://img.shields.io/github/license/druttis/agm)](LICENSE)
+[![Senaste version](https://img.shields.io/github/v/release/druttis/agm)](https://github.com/druttis/agm/releases/latest)
+
 AGM läser, analyserar, optimerar och genererar x86-assembler för 16, 32 och 64 bitar. Java-API:t arbetar med ett gemensamt assemblerträd. Kommandoradsverktyget läser NASM-filer och kan bevara kommentarer, makron och villkor. NASM assemblerar resultatet.
 
 ## Benchmarks
@@ -156,6 +160,8 @@ För SDNA gav både strikt och lokal storleksoptimering **12 702 → 12 702 B (0
 Den symboliska verifieringen i fas 45 identifierade **18 globala kodingångar** i SDNA och Fluxerator. Ingen fick ett fullständigt bevis. Första hindren var ett saknat anropskontrakt, saknade dataadresser och flera kodsektioner. [Verifieringsrapporten](INSTRUCTIONS.md#fas-45--globala-ingångar-och-externa-kontrakt) redovisar varje modul.
 
 ## Installation på Windows x64
+
+Hämta **agm-1.0.0.zip** från [GitHub Releases](https://github.com/druttis/agm/releases/latest) för en färdig distribution.
 
 Installera JDK 25 och NASM 3.02. Ange `JAVA_HOME` eller ha `java` i PATH. Lägg `nasm.exe` i PATH eller ange hela sökvägen i `NASM_EXE`. ZIP-filen innehåller startskript, Java-beroenden inklusive Z3, exempel och dokumentation.
 

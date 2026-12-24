@@ -781,7 +781,7 @@ GitHub Actions kör `test`, `nativeTest` och `distZip` på Windows med Temurin 2
 
 Kör lokala tester separat med `./gradlew.bat optionalTest` följt av `./scripts/test-summary.ps1 -Suites test,nativeTest,optionalTest`. De två 4klang-testerna använder `.local/4klang` och Crinkler-testerna använder `AGM_CRINKLER`. Saknade valfria beroenden leder till överhoppade tester när respektive huvudfil eller miljövariabel saknas. Inga sådana filer krävs i CI.
 
-Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Standardvalet är versionen i `build.gradle.kts`. Ange `-Archive` för en annan sökväg.
+Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Standardvalet är versionen i `build.gradle.kts`. Ange `-Archive` för en annan sökväg. Skriptet tar bort sin egen temporära katalog även om ett test misslyckas.
 
 ## Komprimeringsmedveten sökning (fas 37)
 
