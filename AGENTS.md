@@ -628,4 +628,4 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 - [x] Städa temporära installationer automatiskt efter lyckade och misslyckade distributionstester.
 - [x] Granska Git-historiken inför publicering och kontrollera den publicerade ZIP-filens kontrollsumma.
 - [x] Lägg till märken för CI, licens och version samt projektbeskrivning och ämnesord på GitHub.
-- [ ] Gör repot publikt och verifiera att releasen går att hämta utan inloggning.
+- [x] Gör repot publikt och verifiera att releasen går att hämta utan inloggning.
