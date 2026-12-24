@@ -11,10 +11,11 @@ import java.util.*;
 
 public final class AsmCli {
     private static final String HELP = """
+            agm --project PROJECT.agm (--preview | -o NEW_DIRECTORY)
             agm INPUT.asm [-o OUTPUT.asm | --in-place] [--preview]
                 --bits 16|32|64              default 32
                 --format bin|win32|win64     default from bits
-                --features x87,mmx,sse,sse2,cmov,sse41,avx,avx2
+                --features x87,mmx,sse,sse2,cmov,sse41,avx,avx2,bmi1,xsave,threednow
                 -D NAME[=VALUE]              repeatable
                 -I DIRECTORY                 repeatable
                 --output-mode preserve|expanded
@@ -52,6 +53,19 @@ public final class AsmCli {
             return 0;
         }
         try {
+            if ("--project".equals(args.peekFirst())) {
+                args.removeFirst();
+                final var project = Path.of(value(args, "--project"));
+                final var action = args.pollFirst();
+                final AsmProjectOptimizer.Report batch;
+                if ("--preview".equals(action) && args.isEmpty())
+                    batch = AsmProjectOptimizer.preview(project);
+                else if (("-o".equals(action) || "--output".equals(action)) && args.size() == 1)
+                    batch = AsmProjectOptimizer.save(project, Path.of(value(args, action)));
+                else throw new IllegalArgumentException(HELP);
+                out.println(batch.summary());
+                return 0;
+            }
             Path input = null;
             Path destination = null;
             boolean preview = false;

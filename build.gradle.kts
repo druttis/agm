@@ -16,7 +16,7 @@ distributions {
         contents {
             from("README.md", "INSTRUCTIONS.md")
             from("examples") {
-                include("optimize.asm", "include/copies.inc")
+                include("optimize.asm", "include/copies.inc", "project/demo.agm", "project/main.asm", "project/helper.asm")
                 into("examples")
             }
         }

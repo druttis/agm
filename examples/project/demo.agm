@@ -1,0 +1,4 @@
+format win32
+goal size
+module main.asm
+module helper.asm

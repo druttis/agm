@@ -1299,6 +1299,54 @@ python -I scripts/benchmark-summary.py
 `build/corpus38.tsv` innehåller resultat per fil. `build/benchmark48.md` visar
 täckning per steg och `build/benchmark40.md` följer samma 33 filer som i fas 39.
 
+## Fas 49 – batchoptimering
+
+`AsmProjectOptimizer.preview(manifest)` och `AsmProjectOptimizer.save(manifest, destination)`
+läser en UTF-8-fil med ett direktiv per rad. Blanka rader och rader som börjar med
+`#` ignoreras. [Det körbara exemplet](examples/project/demo.agm) använder två moduler.
+Ett projekt med en extern biblioteksfunktion och gemensamma definitioner kan se ut så här.
+
+```text
+format win64
+features sse2,avx2
+goal size
+cpu skylake
+include inc
+define ENABLE=1
+import ExitProcess
+module src/main.asm
+module src/helper.asm
+```
+
+* `module` anger länkordningen. Alla moduler använder samma format, instruktionsuppsättning,
+  definitioner och sökvägar. `win32` väljer 32 bitar och `win64` väljer 64 bitar.
+  Standard är Win32, inga valfria tillägg, `size` och `skylake`. Även `speed`,
+  `balanced` och processorn `zen5` stöds.
+* `include` lägger till en sökkatalog efter modulens egen katalog. `define NAME`
+  motsvarar `define NAME=1`. Sökvägar är relativa till projektfilens katalog.
+  Använd relativa inkluderingsnamn och håll beroenden inom projektet. En modul får
+  inte samtidigt vara inkluderingsfil. Bara aktiva beroenden följer med vid sparning.
+* Varje `extern` ska matcha exakt en `global` i projektet eller en uttrycklig
+  `import`. Symbolnamnen är skiftlägeskänsliga. En import anger att anroparen
+  tillhandahåller symbolen vid länkning. AGM kontrollerar inga externa bibliotek.
+  Lokala namn får återkomma. AGM kontrollerar att varje moduls globala och externa
+  symboler har samma namn och bindningar efter omskrivning.
+* Den valfria raden `strict` kräver bevis för ändrade filer. `relocatable-code`
+  aktiverar det lokala SIZE-kontraktet med symboliska ingångar och utan inspektion
+  av kodbyte. Utan dessa direktiv används filoptimerarens vanliga verifieringsregler.
+  Källstruktur bevaras. En delad konfiguration kan göra att AGM avstår från ändringar.
+
+CLI:t använder `--project FIL --preview` eller `--project FIL -o NY_KATALOG`.
+Båda lägena arbetar i en temporär katalog och provassemblerar varje modul med NASM.
+Rapportens `modules` står i länkordning. `providers` visar vilken modul som definierar
+varje global symbol. Totalen summerar kod och initialiserade data före länkning.
+Optimeringen sker modulvis. Projektläget länkar eller kör inga program.
+
+Vid sparning måste föräldrakatalogen finnas och målkatalogen vara ny. AGM kontrollerar
+att originalen är oförändrade innan den temporära katalogen flyttas till målet.
+Vid fel städas arbetskopian bort. Testerna täcker bland annat en sen nekad omskrivning,
+ett befintligt resultat och omkörning från den sparade projektfilen.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

@@ -157,6 +157,19 @@ Set-Location ./install/agm-1.0.0-rc.1
 
 Med en färdig ZIP-fil räcker det att packa upp den och gå till katalogen som innehåller `bin` och `lib`.
 
+## Optimera flera ASM-filer
+
+I [tvåmodulsexemplet](examples/project/demo.agm) anropar `main.asm` den publika funktionen `helper` i `helper.asm`. AGM tar bort en redundant `mov eax, eax` och behåller båda ingångarna. Summan före länkning minskar från **14 till 12 byte**.
+
+Kör från den uppackade katalogen. Välj en ny utdatakatalog.
+
+```powershell
+./bin/agm.bat --project examples/project/demo.agm --preview
+./bin/agm.bat --project examples/project/demo.agm -o result-project
+```
+
+Rapporten visar diff, verifieringsstatus och byte per modul samt total storlek. AGM kopierar projektfilen och aktiva inkluderingsfiler till resultatet. [Projektformat och symbolkontroller](INSTRUCTIONS.md#fas-49--batchoptimering).
+
 ## Förhandsgranska och spara
 
 Kör följande från den uppackade katalogen.

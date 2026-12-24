@@ -612,9 +612,9 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 49 – Batchoptimering av projekt med flera ASM-filer
 
-- [ ] Beskriv moduler, definitioner, inkluderingssökvägar, mål och länkordning i en projektkonfiguration.
-- [ ] Lös gemensamma symboler över modulgränser och skydda externa ingångar. Testa dubbla definitioner, olösta referenser och delade inkluderingsfiler.
-- [ ] Erbjud förhandsgranskning och sparning till separat katalog. Mät per modul och för hela projektet. Kontrollera att fel lämnar original och tidigare resultat orörda.
+- [x] Beskriv moduler, definitioner, inkluderingssökvägar, mål och länkordning i en projektkonfiguration.
+- [x] Lös gemensamma symboler över modulgränser och skydda externa ingångar. Testa dubbla definitioner, olösta referenser och delade inkluderingsfiler.
+- [x] Erbjud förhandsgranskning och sparning till separat katalog. Mät per modul och för hela projektet. Kontrollera att fel lämnar original och tidigare resultat orörda.
 
 ### Fas 50 – Stabilisering och AGM 1.0
 
