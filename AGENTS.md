@@ -594,9 +594,9 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 
 ### Fas 46 – Fördjupad Crinkler-optimering
 
-- [ ] Utöka fas 41 med registerval utifrån livstider och schemaläggning av oberoende instruktioner utifrån deras effekter.
-- [ ] Pröva alternativa placeringar av kod, sektioner och data. Skydda publika ingångar, justering, relokeringar och observerbara adressavstånd.
-- [ ] Mät varje regel separat och i kombination mot fas 43. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.
+- [x] Utöka fas 41 med registerval utifrån livstider och schemaläggning av oberoende instruktioner utifrån deras effekter.
+- [x] Pröva alternativa placeringar av kod, sektioner och data. Skydda publika ingångar, justering, relokeringar och observerbara adressavstånd.
+- [x] Mät varje regel separat och i kombination mot fas 43. Behåll originalet om ingen verifierad kandidat ger en mindre slutfil.
 
 ### Fas 47 – Automatisk kombinationssökning
 

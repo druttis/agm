@@ -67,7 +67,7 @@ public final class AsmScheduler extends AsmInstructionPass {
         return new AsmScheduler(program, cpu, true).run();
     }
 
-    private static boolean movable(final AsmControlFlow.Site site) {
+    static boolean movable(final AsmControlFlow.Site site) {
         final var e = site.effects();
         if (e.mayTrap() || e.readsMemory() || e.writesMemory() || e.flow() != AsmEffects.Flow.NEXT)
             return false;
@@ -79,7 +79,7 @@ public final class AsmScheduler extends AsmInstructionPass {
         };
     }
 
-    private static boolean conflict(final AsmEffects x, final AsmEffects y) {
+    static boolean conflict(final AsmEffects x, final AsmEffects y) {
         for (final var r : x.writes())
             if (y.reads().stream().anyMatch(r::overlaps) || y.writes().stream().anyMatch(r::overlaps))
                 return true;

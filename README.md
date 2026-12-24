@@ -72,6 +72,29 @@ SDNA:s huvudprogram och båda Fluxerator-modulerna har layoutberoenden.
 SDNA:s 4klang-modul har observerbara adresser eller externa mål.
 Båda optimeringsmålen behöll därför originalet. Demoprogrammen kördes inte.
 
+### Fas 46 – registerval, schemaläggning och placering
+
+Med samma INSTANT-profil som i fas 43 blev SDNA **4 191 B** och Fluxerator
+**4 187 B**. Samtliga 27 EXE-filer per projekt var byteidentiska. Verifieringen
+stoppade alla omskrivningar i de fyra demomodulerna före provlänkning.
+De här mätningarna visar alltså att AGM behöll originalen.
+
+I ett separat Win32-test kunde AGM verifiera och provlänka varje ändring.
+Alla varianter hade 47 B kod och initialiserade data. Varje mätning upprepades
+tre gånger med samma resultat och returkod 34.
+
+| Regel | Packad EXE | Ändring mot original |
+|---|---:|---:|
+| Original | 500 B | 0 B |
+| Registerval efter livstid | 500 B | 0 B |
+| Schemaläggning | 500 B | 0 B |
+| Korta kodblock först | 501 B | +1 B |
+| Små dataobjekt först | 500 B | 0 B |
+| Bytt sektionsordning | 500 B | 0 B |
+| Alla fem tillsammans | 501 B | +1 B |
+
+AGM behöll originalet även här. Se [regler och körinstruktioner](INSTRUCTIONS.md#fas-46--fördjupad-crinkler-optimering).
+
 ### Integrationstester med demokod
 
 | Win32-källa | Kod och initialiserade data | AGM efter preprocessing | AGM efter AST-generering |

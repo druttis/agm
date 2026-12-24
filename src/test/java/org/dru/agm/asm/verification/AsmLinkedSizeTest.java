@@ -123,6 +123,43 @@ class AsmLinkedSizeTest {
     }
 
     @Test
+    void compareCompressionRules() throws Exception {
+        final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("rules.asm"), """
+                global _sample,_a,_b,_c,_d
+                _sample:
+                    add eax,ecx
+                    mov esi,7
+                    add eax,esi
+                    mov esi,0
+                    mov edx,0
+                    jmp large
+                large: add eax,1
+                    jmp small
+                small: ret
+                section .one data align=4
+                _a: dd 11,22
+                _b: dd 3
+                section .two data align=4
+                _c: dd 5
+                _d: dd 7
+                """));
+        final var p = AsmNasmParser.parse(input, new AsmTarget(AsmMode.BITS32, Set.of())).program();
+        final var symbols = p.symbols().symbols();
+        final var movable = Set.of(symbols.get("_a"), symbols.get("_b"), symbols.get("_c"), symbols.get("_d"));
+        final var tools = tools("extern _a,_b,_c,_d\nadd eax,[_a]\nsub eax,[_b]\nadd eax,[_c]\nsub eax,[_d]", 3);
+        for (final var rule : AsmCompressedSize.Rules.values()) {
+            if (rule == AsmCompressedSize.Rules.ALL) continue;
+            final var options = new AsmCompressedSize.Options(1, 6, Set.of(), Optional.empty(), movable, false, rule);
+            final var result = AsmCompressedSize.search(p, AsmNasmFormat.WIN32, AsmOptimizationGoal.COMPRESSED_SIZE,
+                    options, tools, temp, 34);
+            System.out.println("Rule " + rule + " " + result.summary());
+            assertEquals(2, result.linked().measurements().size(), result::summary);
+            assertEquals(6, result.runs());
+            verifySelection(result);
+        }
+    }
+
+    @Test
     void compareInstructionOrderAndRegisters() throws Exception {
         final var input = AsmPreprocessorVisitor.preprocess(AsmSourceFile.parse(Path.of("order.asm"), """
                 global _sample

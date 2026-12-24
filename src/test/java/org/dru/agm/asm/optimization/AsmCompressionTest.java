@@ -33,6 +33,72 @@ class AsmCompressionTest {
     }
 
     @Test
+    void lifetimeRequiresDeadTemporaryAndSource() {
+        final var p = parse(BITS32, "mov esi,7\nadd eax,esi\nmov esi,0\nmov edx,0\nret");
+        final var next = AsmCompressionOrder.lifetime(p);
+        assertNotSame(p, next);
+        assertEquals(EQUIVALENT, AsmModuleCheck.compare(p, next, Set.of(), Optional.empty()).result());
+        assertSame(next, AsmCompressionOrder.lifetime(next));
+        for (final var body : List.of("add eax,esi\nmov edx,0", "add eax,esi\nmov esi,0",
+                "add ax,si\nmov esi,0\nmov edx,0", "add al,dh\nadd eax,esi\nmov esi,0\nmov edx,0",
+                "here: add eax,esi\nmov esi,0\nmov edx,0")) {
+            final var blocked = parse(BITS32, "mov esi,7\n" + body + "\nret");
+            assertSame(blocked, AsmCompressionOrder.lifetime(blocked), body);
+        }
+    }
+
+    @Test
+    void opcodeScheduleRespectsBarriersAndEffects() {
+        final var p = parse(BITS32, "add eax,ecx\nmov edx,3\nret");
+        final var sorted = AsmCompressionOrder.schedule(p);
+        assertNotSame(p, sorted);
+        assertEquals(EQUIVALENT, AsmModuleCheck.compare(p, sorted, Set.of(), Optional.empty()).result());
+        assertSame(sorted, AsmCompressionOrder.schedule(sorted));
+        for (final var body : List.of("sub eax,1\nadd edx,3", "add eax,ecx\nmov cl,1",
+                "add eax,1\nmov edx,eax", "add eax,1\nmov ah,2", "add eax,1\nmov edx,[ebx]",
+                "add eax,1\nhere: mov edx,3", "add eax,1\nalign 4\nmov edx,3")) {
+            final var blocked = parse(BITS32, body + "\nret");
+            assertSame(blocked, AsmCompressionOrder.schedule(blocked), body);
+        }
+    }
+
+    @Test
+    void shortBlocksPreserveEntrypointsAndFallthrough() {
+        final var body = "jmp large\nlarge: mov eax,1\nret\nsmall: ret";
+        final var p = parse(BITS32, body);
+        final var next = AsmCompressionPasses.shortFirst(p);
+        assertNotSame(p, next);
+        assertSame(next, AsmCompressionPasses.shortFirst(next));
+        assertEquals(EQUIVALENT, AsmModuleCheck.compare(p, next, Set.of(), Optional.empty()).result());
+        for (final var text : List.of("global large\n" + body, body.replace("ret\nsmall", "small"),
+                body.replace("mov eax,1", "align 4\nmov eax,1"))) {
+            final var blocked = parse(BITS32, text);
+            assertSame(blocked, AsmCompressionPasses.shortFirst(blocked));
+        }
+    }
+
+    @Test
+    void sectionOrderRequiresBothContractsAndMatchingAlignment() {
+        final var text = "ret\nsection .one data align=4\na: dd 1,2\nb: dd 3\n"
+                + "section .two data align=4\nc: dd 4\nd: dd 5\n";
+        for (final var source : List.of(text, text.replace(".two data align=4", ".two data align=8"),
+                text.replace("dd 5", "dd a"))) {
+            final var p = parse(BITS32, source);
+            final var symbols = Set.copyOf(p.symbols().symbols().values());
+            for (final var movable : List.of(symbols, Set.of(p.symbols().symbols().get("a")))) {
+                final var layout = new AsmMovableData(p, movable, AsmCompressedSize.Rules.SECTIONS);
+                final var passes = new ArrayList<AsmOptimizer.Pass>();
+                layout.configure(passes, p);
+                final var next = passes.getFirst().transform().apply(p);
+                if (source.equals(text) && movable.equals(symbols)) {
+                    assertSame(p.sections().getLast(), next.sections().get(1));
+                    assertEquals(p.sections(), layout.canonical(next).sections());
+                } else assertSame(p, next);
+            }
+        }
+    }
+
+    @Test
     void independentMoveOrder() {
         final var p = parse(BITS32, "mov edx,4\nmov ecx,2\nmov eax,3\nret");
         for (final var pass : List.of("order-value", "order-register")) {

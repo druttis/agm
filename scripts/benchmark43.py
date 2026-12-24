@@ -108,7 +108,12 @@ def variants(root, group, modules, goal):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=PROFILES, default="instant")
-    profile = parser.parse_args().profile
+    parser.add_argument("--rules", action="store_true", help="Include individual phase 46 rules and their combination")
+    args = parser.parse_args()
+    profile = args.profile
+    goals = ["original", "SIZE", "COMPRESSED_SIZE"]
+    if args.rules:
+        goals.extend(["LIFETIME", "SCHEDULE", "CODE", "DATA", "SECTIONS", "COMBINED"])
     linker = tool(Path(os.environ["AGM_CRINKLER"]),
                   "86e4d861105de24a9f599a5e7319e45d052c0dc2413bbe7a08fbd71ab5fb49d8")
     root = BUILD / (BUILD / "project-objects.txt").read_text().strip()
@@ -120,24 +125,30 @@ def main():
     with (root / "objects.tsv").open(encoding="utf-8") as stream:
         rows = list(csv.reader(stream, delimiter="\t"))
     results = ["profile\tproject\tgoal\tobjectFiles\texeBytes\tsaved\tverification\tsha256\tpaths"]
+    trials = ["project\tlabel\tobjectFiles\texeBytes\tsha256\tpaths\tverification"]
     for project in ("SDNA", "fluxerator"):
         group = [r for r in rows if r[0].startswith(project + "/")]
         modules = list(dict.fromkeys(r[0] for r in group))
         if len(modules) != 2:
             raise ValueError(project)
-        for goal in ("original", "SIZE", "COMPRESSED_SIZE"):
+        for goal in goals:
             best = None
             for i, (inputs, payload, status, paths) in enumerate(variants(root, group, modules, goal)):
                 label = goal if i == 0 else f"{goal}-{i}"
                 total, sizes, hashes = link(work, project, linker, inputs, label, profile)
+                trials.append(f"{project}\t{label}\t{total}\t{sizes}\t{','.join(hashes)}\t{paths}\t{status}")
                 if best is None or (payload < best[0] if goal == "SIZE" else max(sizes) < min(best[2])):
                     best = payload, total, sizes, hashes, status, paths
-            _, total, sizes, hashes, status, paths = best
             if goal == "original":
-                baseline = min(sizes)
+                reference = best
+                baseline = min(reference[2])
+            elif goal != "SIZE" and max(best[2]) >= baseline:
+                best = (*reference[:4], best[4], "original")
+            _, total, sizes, hashes, status, paths = best
             row = f"{profile}\t{project}\t{goal}\t{total}\t{sizes}\t{baseline - max(sizes)}\t{status}"
             print(row, flush=True)
             results.append(row + "\t" + ",".join(hashes) + "\t" + paths)
+    (work / "trials.tsv").write_text("\n".join(trials) + "\n", encoding="utf-8")
     (work / "results.tsv").write_text("\n".join(results) + "\n", encoding="utf-8")
 
 

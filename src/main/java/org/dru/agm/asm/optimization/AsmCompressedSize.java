@@ -21,14 +21,22 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
         }
     }
 
+    public enum Rules { ALL, LIFETIME, SCHEDULE, CODE, DATA, SECTIONS, COMBINED }
+
     /** Movable symbols and order-independent object inputs require explicit caller guarantees. */
     public record Options(int candidates, int maxRuns, Set<AsmSymbol> additional, Optional<AsmAbi> privateFrames,
-                          Set<AsmSymbol> movable, boolean reorderObjects) {
+                          Set<AsmSymbol> movable, boolean reorderObjects, Rules rules) {
         public Options {
             if (candidates < 1 || maxRuns < 1) throw new IllegalArgumentException("Expected positive budgets");
             additional = Set.copyOf(additional);
             movable = Set.copyOf(movable);
             Objects.requireNonNull(privateFrames);
+            Objects.requireNonNull(rules);
+        }
+
+        public Options(final int candidates, final int maxRuns, final Set<AsmSymbol> additional,
+                       final Optional<AsmAbi> privateFrames, final Set<AsmSymbol> movable, final boolean reorderObjects) {
+            this(candidates, maxRuns, additional, privateFrames, movable, reorderObjects, Rules.ALL);
         }
 
         public Options(final int candidates, final int maxRuns) {
@@ -114,7 +122,7 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
         final var programs = new LinkedHashMap<String, AsmProgramNode>();
         programs.put("original", original);
         final var layout = goal == COMPRESSED_SIZE
-                ? Optional.of(new AsmMovableData(original, options.movable())) : Optional.<AsmMovableData>empty();
+                ? Optional.of(new AsmMovableData(original, options.movable(), options.rules())) : Optional.<AsmMovableData>empty();
         final var costs = new HashMap<String, Estimate>();
         final var search = AsmGlobalSize.search(original, format, options.candidates(), options.additional(),
                 options.privateFrames(), programs::put, layout, (path, program) -> {
@@ -122,7 +130,7 @@ public record AsmCompressedSize(AsmOptimizationGoal goal, AsmLinkedSize linked, 
                     costs.put(path, new Estimate(path, measured.payload().bytes(), measured.bits(), false));
                     return measured.payload();
                 });
-        final boolean reorder = goal == COMPRESSED_SIZE && options.reorderObjects()
+        final boolean reorder = goal == COMPRESSED_SIZE && options.rules() == Rules.ALL && options.reorderObjects()
                 && AsmModuleCheck.restriction(original).isEmpty();
         final var ranked = new ArrayList<Estimate>();
         for (final var path : programs.keySet()) {

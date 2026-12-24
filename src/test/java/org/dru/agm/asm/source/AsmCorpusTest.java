@@ -96,13 +96,20 @@ class AsmCorpusTest {
             final var expansion = AsmPreprocessorVisitor.preprocess(AsmSourceFile.read(input), options);
             final var program = AsmNasmParser.parse(expansion, target).program();
             AsmValidationVisitor.validate(program);
-            for (final var goal : List.of(AsmOptimizationGoal.SIZE, AsmOptimizationGoal.COMPRESSED_SIZE)) {
-                final var budget = new AsmCompressedSize.Options(24, 8);
+            final var experiments = new LinkedHashMap<String, AsmCompressedSize.Rules>();
+            experiments.put("SIZE", AsmCompressedSize.Rules.ALL);
+            for (final var rule : AsmCompressedSize.Rules.values())
+                experiments.put(rule == AsmCompressedSize.Rules.ALL ? "COMPRESSED_SIZE" : rule.name(), rule);
+            for (final var experiment : experiments.entrySet()) {
+                final var label = experiment.getKey();
+                final var goal = label.equals("SIZE") ? AsmOptimizationGoal.SIZE : AsmOptimizationGoal.COMPRESSED_SIZE;
+                final var budget = new AsmCompressedSize.Options(24, 8, Set.of(), Optional.empty(),
+                        Set.of(), false, experiment.getValue());
                 final var ranking = AsmCompressedSize.rank(program, format, goal, budget);
                 assertEquals("original", ranking.estimates().getFirst().path());
                 int index = 0;
                 for (final var estimate : ranking.estimates().stream().limit(budget.maxRuns()).toList()) {
-                    final var variant = dir.resolve(goal.name()).resolve(Integer.toString(index++));
+                    final var variant = dir.resolve(label).resolve(Integer.toString(index++));
                     final var candidate = ranking.programs().get(estimate.source());
                     final var text = AsmNasmWriterVisitor.generate(candidate, format);
                     Files.createDirectories(variant);
@@ -114,7 +121,7 @@ class AsmCorpusTest {
                     final var proof = candidate == program ? ranking.search().reason() : ranking.search().trials()
                             .stream().filter(t -> t.path().equals(estimate.source())).findFirst().orElseThrow()
                             .verification().toString();
-                    rows.add(String.join("\t", name, goal.name(), estimate.path(), root.relativize(object).toString(),
+                    rows.add(String.join("\t", name, label, estimate.path(), root.relativize(object).toString(),
                             proof.replaceAll("[\\r\\n\\t]+", " "), Long.toString(estimate.bytes())));
                 }
             }

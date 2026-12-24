@@ -164,6 +164,14 @@ final class AsmCompressionPasses {
 
     // Only move whole units without fall-through. Keep the physical entry fixed.
     private static List<AsmNode> cluster(final List<AsmNode> nodes) {
+        return cluster(nodes, false);
+    }
+
+    static AsmProgramNode shortFirst(final AsmProgramNode program) {
+        return lists(program, nodes -> cluster(nodes, true));
+    }
+
+    private static List<AsmNode> cluster(final List<AsmNode> nodes, final boolean byLength) {
         final var groups = new ArrayList<List<AsmNode>>();
         if (nodes.stream().allMatch(AsmFunctionNode.class::isInstance)) {
             for (final var node : nodes) {
@@ -181,7 +189,18 @@ final class AsmCompressionPasses {
             }
         }
         if (groups.size() < 3) return nodes;
-        groups.subList(1, groups.size()).sort(Comparator.comparing(group ->
+        final var tail = groups.subList(1, groups.size());
+        if (byLength) {
+            for (final var group : tail) {
+                final var first = group.getFirst();
+                final var symbol = first instanceof AsmFunctionNode fn ? fn.symbol() : ((AsmLabelNode) first).symbol();
+                final var body = first instanceof AsmFunctionNode fn ? fn.body().children() : group.subList(1, group.size());
+                if (symbol.binding() != AsmBinding.LOCAL || !body.stream().allMatch(AsmInstructionNode.class::isInstance))
+                    return nodes;
+            }
+            tail.sort(Comparator.comparingInt(group -> group.getFirst() instanceof AsmFunctionNode fn
+                    ? fn.body().children().size() : group.size()));
+        } else tail.sort(Comparator.comparing(group ->
                 signature(group.getFirst() instanceof AsmFunctionNode fn ? fn.body().children() : group)));
         return groups.stream().flatMap(Collection::stream).toList();
     }

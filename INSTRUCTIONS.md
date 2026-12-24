@@ -1158,6 +1158,46 @@ Samtliga fyra moduler stannade före symbolisk exekvering. Av 18 identifierade
 ingångar fick alltså 0 bevis och 0 motexempel. Fler hinder kan återstå.
 Crinklers kandidatsökning använder fortfarande sina separata layoutkrav från fas 43.
 
+## Fas 46 – Fördjupad Crinkler-optimering
+
+`AsmCompressedSize.Options` har ett valfritt sjunde argument av typen
+`AsmCompressedSize.Rules`. Standardvärdet `ALL` tar med både tidigare och nya
+pass i sökningen för `COMPRESSED_SIZE`. Övriga val isolerar en regel eller
+en kombination. Hela kandidaten måste klara modulverifieringen.
+
+| Val | Omfattning |
+|---|---|
+| `LIFETIME` | Byter ett temporärt register från MOV till sista läsningen i ett basblock. Båda registrens värden måste vara döda efteråt. Delregister och implicita effekter räknas med. |
+| `SCHEDULE` | Grupperar liknande instruktioner genom att byta plats på oberoende grannar. Minnesåtkomst, möjliga fel, kontrollflöde, justering och register- eller flaggkonflikter stoppar byten. |
+| `CODE` | Sorterar avslutade lokala block eller funktioner efter instruktionsantal. Första enheten ligger kvar. Publika ingångar i resten av gruppen och genomfall blockerar sorteringen. |
+| `DATA` | Sorterar hela objekt i den första lämpliga datasektionen efter stigande byteantal. |
+| `SECTIONS` | Byter plats på den sektionen och dess granne om båda är flyttbara med samma attribut och justering. |
+| `COMBINED` | Prövar de fem stegen tillsammans i en kandidat. |
+
+Datapassen kräver uttryckligt tillstånd via `movable` för varje symbol.
+Anroparen garanterar oberoende symbolisk åtkomst även från andra moduler.
+Varje sektion ska innehålla minst två par av etikett och data utan inbäddade
+relokeringar. Objektstorlekarna måste vara multiplar av sektionens explicita
+justering. Verifieraren återställer endast de exakta kända permutationerna
+före kodjämförelsen. Externa referenser länkas om med respektive symbol.
+
+Förbered miljön och källorna enligt fas 43. Kör sedan från projektroten.
+
+```powershell
+./gradlew.bat optionalTest --tests "*AsmCorpusTest.projectObjects" --tests "*AsmLinkedSizeTest.compareCompressionRules"
+if ($LASTEXITCODE) { throw 'Kontrollera objekttest och Win32-test' }
+python -I scripts/benchmark43.py --profile instant --rules
+```
+
+`trials.tsv` redovisar varje provlänkad variant och dess kontrollsummor.
+`results.tsv` redovisar det valda resultatet. För kompressionsmålet måste
+kandidatens största uppmätta fil vara mindre än den minsta referensen.
+Vid oavgjord verifiering länkas endast den återgenererade referensen.
+Projektmätningen omfattar original, SIZE, COMPRESSED_SIZE, fem separata
+regler och kombinationen, alla tre gånger. Inga demoprogram startas.
+Det separata Win32-testet kör både vanlig och packad kod med en startmodul
+som läser fyra exporterade datasymboler. Gradles testlogg visar varje utfall.
+
 ## Verifiering
 
 Kör `./gradlew.bat test nativeTest` med NASM i PATH eller ange `NASM_EXE`. Testet `AsmFormTest` skickar ett exempel per form och tillåtet processorläge genom hela generatorn och assemblerar med `-f bin -Werror`. `AsmNasmWriterTest` granskar binärdata och COFF-objekt. Referenstesterna för x87 och SIMD kör genererad maskinkod på Windows x64. `AsmInstructionTest` kontrollerar bland annat ogiltiga kombinationer, registereffekter och flaggor.

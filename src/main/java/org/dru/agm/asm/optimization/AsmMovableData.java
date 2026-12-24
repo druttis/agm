@@ -2,17 +2,23 @@ package org.dru.agm.asm.optimization;
 
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.optimization.AsmCompressedSize.Rules;
 
 import java.util.*;
 
 /** The caller guarantees independent, symbolic access to each named object, including from other objects. */
 final class AsmMovableData {
     private record Item(AsmLabelNode label, AsmDataNode data) {}
-    private record Variant(String name, int index, AsmSectionNode source, List<AsmSectionNode> replacement) {
+    private record Variant(String name, int index, List<AsmSectionNode> source, List<AsmSectionNode> replacement) {
+        Variant(final String name, final int index, final AsmSectionNode source, final List<AsmSectionNode> replacement) {
+            this(name, index, List.of(source), replacement);
+        }
+
         AsmProgramNode apply(final AsmProgramNode program) {
-            if (program.sections().get(index) != source) return program;
+            final int end = index + source.size();
+            if (end > program.sections().size() || !program.sections().subList(index, end).equals(source)) return program;
             final var sections = new ArrayList<>(program.sections());
-            sections.remove(index);
+            sections.subList(index, end).clear();
             sections.addAll(index, replacement);
             return program.withSections(sections);
         }
@@ -23,20 +29,40 @@ final class AsmMovableData {
                 return program;
             final var sections = new ArrayList<>(program.sections());
             sections.subList(index, end).clear();
-            sections.add(index, source);
+            sections.addAll(index, source);
             return program.withSections(sections);
         }
     }
 
     private final List<Variant> variants;
+    private final Map<Rules, Variant> layouts = new EnumMap<>(Rules.class);
+    private final Rules rules;
 
     AsmMovableData(final AsmProgramNode program, final Set<AsmSymbol> movable) {
+        this(program, movable, Rules.ALL);
+    }
+
+    AsmMovableData(final AsmProgramNode program, final Set<AsmSymbol> movable, final Rules rules) {
+        this.rules = rules;
         final var result = new ArrayList<Variant>();
         if (!movable.isEmpty()) {
             for (int i = 0; i < program.sections().size(); i++) {
                 final var source = program.sections().get(i);
                 final var items = items(source, movable);
                 if (items.isEmpty()) continue;
+                final var sized = new ArrayList<>(items);
+                sized.sort(Comparator.comparingInt(item -> item.data.bytes().length));
+                final var ordered = source.withChildren(nodes(sized));
+                if (ordered != source) layouts.put(Rules.DATA, new Variant("data", i, source, List.of(ordered)));
+                if (i + 1 < program.sections().size()) {
+                    final var next = program.sections().get(i + 1);
+                    if (!items(next, movable).isEmpty() && source.section().flags().equals(next.section().flags())
+                            && source.section().alignment() == next.section().alignment()) {
+                        final var pair = List.of(source, next);
+                        layouts.put(Rules.SECTIONS, new Variant("sections", i, pair, List.of(next, source)));
+                        layouts.put(Rules.COMBINED, new Variant("combined", i, pair, List.of(next, ordered)));
+                    }
+                }
                 items.sort((a, b) -> Arrays.compareUnsigned(a.data.bytes(), b.data.bytes()));
                 result.add(new Variant("group-data", i, source, List.of(source.withChildren(nodes(items)))));
                 result.add(new Variant("reverse-data", i, source, List.of(source.withChildren(nodes(items.reversed())))));
@@ -76,7 +102,7 @@ final class AsmMovableData {
                 || children.size() < 4 || children.size() % 2 != 0) return List.of();
         final var items = new ArrayList<Item>();
         for (int i = 0; i < children.size(); i += 2) {
-            if (!(children.get(i) instanceof AsmLabelNode label) || !movable.contains(label.symbol())
+            if (!(children.get(i) instanceof AsmLabelNode label) || label.position() != null || !movable.contains(label.symbol())
                     || !(children.get(i + 1) instanceof AsmDataNode data) || !data.references().isEmpty()
                     || data.bytes().length % section.alignment() != 0) return List.of();
             items.add(new Item(label, data));
@@ -97,8 +123,32 @@ final class AsmMovableData {
         for (final var variant : variants) passes.add(new AsmOptimizer.Pass(variant.name, variant::apply));
     }
 
+    void configure(final List<AsmOptimizer.Pass> passes, final AsmProgramNode program) {
+        if (rules == Rules.ALL) addPasses(passes);
+        else passes.clear();
+        for (final var rule : Rules.values()) {
+            if (rule == Rules.ALL || rules != Rules.ALL && rule != rules) continue;
+            passes.add(new AsmOptimizer.Pass(rule.name().toLowerCase(Locale.ROOT), p -> apply(p, rule)));
+        }
+        if (rules == Rules.ALL) passes.addAll(AsmCompressionPasses.passes(program));
+    }
+
+    private AsmProgramNode apply(final AsmProgramNode program, final Rules rule) {
+        final boolean all = rule == Rules.COMBINED;
+        var next = program;
+        if (all || rule == Rules.LIFETIME) next = AsmCompressionOrder.lifetime(next);
+        if (all || rule == Rules.SCHEDULE) next = AsmCompressionOrder.schedule(next);
+        if (all || rule == Rules.CODE) next = AsmCompressionPasses.shortFirst(next);
+        final var layout = layouts.getOrDefault(rule, all ? layouts.get(Rules.DATA) : null);
+        return layout == null ? next : layout.apply(next);
+    }
+
     // Only canonicalize the exact immutable permutations built above. Any other change fails the module check.
     AsmProgramNode canonical(final AsmProgramNode candidate) {
+        for (final var variant : layouts.values()) {
+            final var restored = variant.restore(candidate);
+            if (restored != candidate) return restored;
+        }
         for (final var variant : variants) {
             final var restored = variant.restore(candidate);
             if (restored != candidate) return restored;

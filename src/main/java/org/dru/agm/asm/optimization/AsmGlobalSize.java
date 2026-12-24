@@ -70,10 +70,7 @@ public record AsmGlobalSize(AsmProgramNode program, Payload original, Payload se
         while (!queue.isEmpty()) {
             final var parent = queue.remove();
             final var choices = passes(parent.program(), entries, privateFrames.isPresent());
-            compression.ifPresent(layout -> {
-                layout.addPasses(choices);
-                choices.addAll(AsmCompressionPasses.passes(parent.program()));
-            });
+            compression.ifPresent(layout -> layout.configure(choices, parent.program()));
             for (final var pass : choices) {
                 final var path = parent.path() + "/" + pass.name();
                 Optional<Payload> measured = Optional.empty();
