@@ -12,17 +12,26 @@ $homeDir = Join-Path $root $name
 $files = Get-ChildItem $homeDir -Recurse -File
 $expected = @('bin/agm','bin/agm.bat',"lib/$name.jar",'lib/z3-turnkey-4.14.1.jar',
     'lib/turnkey-support-1.0.0.jar','lib/jspecify-1.0.0.jar','README.md','INSTRUCTIONS.md',
-    'CHANGELOG.md','THIRD-PARTY.md','licenses/Z3.txt','licenses/TurnKey.txt','licenses/JSpecify.txt',
+    'LICENSE','CHANGELOG.md','THIRD-PARTY.md','licenses/Z3.txt','licenses/TurnKey.txt','licenses/JSpecify.txt',
     'examples/optimize.asm','examples/include/copies.inc','examples/project/demo.agm',
     'examples/project/main.asm','examples/project/helper.asm')
 $actual = $files | ForEach-Object { $_.FullName.Substring($homeDir.Length + 1).Replace('\','/') }
 $difference = Compare-Object $expected $actual -CaseSensitive
 if ($difference) { throw "Distribution contents differ: $($difference | Out-String)" }
-foreach ($license in 'Z3.txt','TurnKey.txt','JSpecify.txt') {
-    if ((Get-FileHash "$homeDir/licenses/$license").Hash -ne (Get-FileHash "$PSScriptRoot/../licenses/$license").Hash) {
+foreach ($license in 'LICENSE','licenses/Z3.txt','licenses/TurnKey.txt','licenses/JSpecify.txt') {
+    if ((Get-FileHash "$homeDir/$license").Hash -ne (Get-FileHash "$PSScriptRoot/../$license").Hash) {
         throw "Changed license text: $license"
     }
 }
+$jar = [IO.Compression.ZipFile]::OpenRead("$homeDir/lib/$name.jar")
+try {
+    $stream = $jar.GetEntry('META-INF/LICENSE').Open()
+    try {
+        if ((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash "$homeDir/LICENSE").Hash) {
+            throw 'AGM JAR license mismatch'
+        }
+    } finally { $stream.Dispose() }
+} finally { $jar.Dispose() }
 $oldPath = $env:Path
 $oldClasspath = $env:CLASSPATH
 $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin' } else { Split-Path (Get-Command java).Source }

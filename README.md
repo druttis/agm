@@ -204,9 +204,19 @@ AGM stöder ett urval av NASM-syntax och x86-instruktioner. Verifieringsmodeller
 
 Med `AsmCompressedSize.search` och `AsmOptimizationGoal.COMPRESSED_SIZE` kan Java-API:t rangordna kodvarianter och provkomprimera de mest lovande med exempelvis Crinkler. Använd bara betrodda program. Sökningen kör både den vanliga och den komprimerade filen. Se fas 35–37 i [INSTRUCTIONS.md](INSTRUCTIONS.md) för verktyg, budgetar och jämförelser.
 
+## Licens och optimerad kod
+
+AGM distribueras under [MIT-licensen](LICENSE). Copyright (c) 2026 druttis.
+Medföljande bibliotek har [egna licenser](THIRD-PARTY.md).
+
+AGM gör inga anspråk på din assemblerkod eller resultatet av optimeringen.
+Du får använda resultatet i exempelvis 4K-introer, demoproduktioner och kommersiella
+program utan att ange AGM eller bifoga AGM:s licenstext enbart för att du har använt
+verktyget. Licensvillkoren för den ursprungliga koden och andra komponenter gäller fortfarande.
+
 ## Utveckling och versioner
 
-Se [versionshistoriken](CHANGELOG.md) och [licenser för medföljande bibliotek](THIRD-PARTY.md). AGM har ännu ingen egen angiven distributionslicens.
+Se [versionshistoriken](CHANGELOG.md).
 
 Kör `./gradlew.bat test nativeTest` i projektroten. Referenstesterna på Windows x64 behöver Visual C++ Build Tools med x64-länkare och Windows SDK. Kör `./gradlew.bat optionalTest` separat för lokala 4klang-filer och Crinkler. Se [utvecklingsplanen på GitHub](https://github.com/druttis/agm/blob/HEAD/AGENTS.md).
 

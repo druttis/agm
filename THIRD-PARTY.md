@@ -1,6 +1,6 @@
 # Licenser i AGM 1.0.0
 
-AGM har ingen angiven egen distributionslicens. Tredjepartslicenserna nedan gäller respektive beroende. De ger inga rättigheter till AGM:s egen kod.
+AGM:s egen kod omfattas av [MIT-licensen](LICENSE). Tredjepartslicenserna nedan gäller respektive beroende.
 
 | Komponent i lib | Licens | Källa |
 |---|---|---|

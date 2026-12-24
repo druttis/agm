@@ -11,10 +11,14 @@ application {
 group = "org.dru"
 version = "1.0.0"
 
+tasks.jar {
+    from("LICENSE") { into("META-INF") }
+}
+
 distributions {
     main {
         contents {
-            from("README.md", "INSTRUCTIONS.md", "CHANGELOG.md", "THIRD-PARTY.md")
+            from("LICENSE", "README.md", "INSTRUCTIONS.md", "CHANGELOG.md", "THIRD-PARTY.md")
             from("licenses") { into("licenses") }
             from("examples") {
                 include("optimize.asm", "include/copies.inc", "project/demo.agm", "project/main.asm", "project/helper.asm")
