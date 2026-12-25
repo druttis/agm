@@ -6,6 +6,17 @@
 
 AGM läser, analyserar, optimerar och genererar x86-assembler för 16, 32 och 64 bitar. Java-API:t arbetar med ett gemensamt assemblerträd. Kommandoradsverktyget läser NASM-filer och kan bevara kommentarer, makron och villkor. NASM assemblerar resultatet.
 
+[Vad kan AGM göra?](#vad-kan-agm-göra) · [Optimeringsmetoder](#optimeringsmetoder) · [Benchmarks](#benchmarks) · [Installation](#installation-på-windows-x64) · [CLI-exempel](#förhandsgranska-och-spara)
+
+## Vad kan AGM göra?
+
+* **Optimera en ASM-fil eller ett projekt.** Förhandsgranska en diff, se storleken före och efter och spara till en separat fil eller katalog. I [projektläge](#optimera-flera-asm-filer) kontrollerar AGM symboler mellan moduler och optimerar varje modul för sig.
+* **Läsa och skriva NASM.** Följ definitioner, inkluderingsfiler, villkor, makron och upprepningar. Bevara källstrukturen med `preserve` eller skriv fristående kod för den valda konfigurationen med `expanded`. Utdataformaten är flat binary (`bin`), Win32 och Win64.
+* **Analysera och generera kod i Java.** Bygg assemblerträdet direkt eller läs in källtext. Undersök vilka register och flaggor som behövs efter varje instruktion, vilka värden som når ett kodblock och vilka minnesåtkomster som kan överlappa. Validera operandformer, processorläge och instruktionstillägg före NASM-generering.
+* **Kontrollera resultatet.** Provassemblera med NASM, jämför körningar med emulatorn eller pröva ekvivalens med Z3. [Verifieringsstatus](#verifiering) visar vad AGM har kunnat bevisa.
+
+AGM stöder ett urval av heltalsinstruktioner, x87, MMX, 3DNow!, SSE-familjen, AVX och AVX2. En instruktion kan gå att läsa och återgenerera även när AGM saknar en modell för att bevisa en omskrivning.
+
 ## Benchmarks
 
 **Från 13 till 8 byte (−38,5 %) i [det medföljande exemplet](examples/optimize.asm).** AGM tar bort en redundant registerflytt och ersätter `mov eax, 0` med `xor eax, eax`. Nästa instruktion skriver över de ändrade flaggorna. Z3 bevisade ekvivalens i AGM:s heltalsmodell (`PROVED`). [Kör exemplet själv](#förhandsgranska-och-spara).
@@ -158,6 +169,79 @@ Storlekarna gäller enskilda objekt före länkning. Fluxerator ingår i de 94 r
 För SDNA gav både strikt och lokal storleksoptimering **12 702 → 12 702 B (0 B sparade)**. AGM behöll originalkällorna byte för byte.
 
 Den symboliska verifieringen i fas 45 identifierade **18 globala kodingångar** i SDNA och Fluxerator. Ingen fick ett fullständigt bevis. Första hindren var ett saknat anropskontrakt, saknade dataadresser och flera kodsektioner. [Verifieringsrapporten](INSTRUCTIONS.md#fas-45--globala-ingångar-och-externa-kontrakt) redovisar varje modul.
+
+## Optimeringsmetoder
+
+### Välj vad AGM ska optimera
+
+| Mål | Hur AGM väljer mellan alternativ | Tillgängligt i |
+|---|---|---|
+| `size` | Minst antal assemblerade byte. För BIN räknas hela filen, för objekt kod och initialiserade data före länkning. | CLI och Java |
+| `speed` | Lägst uppskattat antal cykler. Färre byte avgör vid lika värden. | CLI och Java |
+| `balanced` | Lägst värde för byte + 2 × uppskattade cykler. | CLI och Java |
+| `COMPRESSED_SIZE` | Minsta uppmätta packade program efter provlänkning med exempelvis Crinkler. | Java med externa verktyg |
+
+Ange exempelvis `--goal size` i CLI:t. Standardmålet är `balanced` för en fil och `size` för ett projekt. `--cpu skylake` och `--cpu zen5` väljer förenklade modeller för latens och genomströmning. Cykeltalen är uppskattningar. [Så fungerar kostnadsmodellen](INSTRUCTIONS.md#kostnadsstyrd-optimering).
+
+### Vanliga optimeringar
+
+Den målstyrda sökningen kan jämföra originalet med lokala förenklingar, loopomskrivningar och schemaläggning. I Java kör `AsmOptimizer.optimize(program)` de vanliga instruktions- och kontrollflödespassen tills resultatet är stabilt. Varianten `optimize(program, goal, cpu, format)` använder den målstyrda sökningen och NASM.
+
+| Metod | Exempel på vad AGM kan göra |
+|---|---|
+| Konstantberäkning och algebraisk förenkling | Slå ihop `mov eax, 5` följt av `add eax, 3` till `mov eax, 8` när flaggorna från additionen inte behövs. |
+| Billigare instruktioner | Ersätta multiplikation med en positiv tvåpotens med `SHL`, eller kombinera en registerkopia och en addition till `LEA` när effekterna tillåter det. |
+| Redundans och död kod | Ta bort onödiga registerkopior, skrivningar som skrivs över före läsning och instruktioner som ingen ingång kan nå. |
+| Hopp och kodblock | Följa hoppkedjor, avgöra kända villkor, invertera grenar, dela gemensamma avslutningar och flytta block för att undvika hopp. Vissa grenar kan ersättas med `CMOV` eller `SETcc`. |
+| Loopar | Rulla ut korta räknade loopar, slå ihop oberoende loopar, flytta konstanta beräkningar och villkor utanför loopen samt förenkla beräkningar med loopräknaren. |
+| SIMD-register | Följa vilka byte i ett register som ändras och ta bort överflödiga kopior och omordningar av element. |
+| Schemaläggning | Ändra ordning på oberoende registerinstruktioner inom ett kodblock med hänsyn till register, flaggor och processorns resurser. |
+
+### När kan AGM ändra koden?
+
+**Flaggorna måste ge rätt resultat.** `mov eax, 0` kan ofta kortas till `xor eax, eax`. Om ett efterföljande `jz` använder nollflaggan från en tidigare jämförelse skulle `xor` kunna ändra vilken väg programmet tar. Då måste AGM behålla `mov`.
+
+**Utdataformen påverkar vilka ändringar som går att spara.** I följande exempel skriver den sista instruktionen över de aritmetiska flaggorna. AGM kan därför räkna ut värdet i EAX i förväg.
+
+```nasm
+bits 32
+section .text
+mov eax, 5
+add eax, 3
+add ecx, 7
+```
+
+Med `--goal size --strict --preview` gav AGM 1.0.0 följande resultat för samma indata.
+
+| Utdataform | Byte | Vad hände? |
+|---|---:|---|
+| `--output-mode preserve` | 11 → 11 | AGM kunde inte entydigt koppla den sammanslagna instruktionen till de två källraderna och rapporterade `Ambiguous source mapping`. |
+| `--output-mode expanded` | 11 → 8 | AGM ersatte de två första instruktionerna med `mov eax, 8` och behöll `add ecx, 7`. Z3 bevisade ekvivalens (`PROVED`). |
+
+### Lokal storleksoptimering för Win32 och Win64
+
+`--goal size --relocatable-code` väljer en separat sökning efter lokala besparingar. Den förutsätter symboliska ingångar och att programmet varken läser sina kodbyte eller kräver fasta kodpositioner. AGM provassemblerar hela modulen så att ändrade hopplängder och utfyllnad räknas med.
+
+* **Register och adresser.** Återanvänd en redan inläst konstant eller symboladress, slå ihop en symbol och ett tillägg eller använd `xor eax, eax` i stället för `xor rax, rax` i 64-bitarsläge.
+* **Kontrollflöde.** Pröva kortare förgreningar, gemensamma avslutningar och annan blockordning.
+* **Extra antaganden i Win32.** Smalare `TEST` mot minne kräver garantier om läsbart minne och berörda flaggor. Ett känt x87-stackdjup kan tillåta att två `FXCH` som tar ut varandra tas bort. Se [villkor och uppmätta besparingar](INSTRUCTIONS.md#fas-40--lokal-storleksoptimering).
+
+Ett lokalt bevis gäller den enskilda ändringen under angivna antaganden. Lägg till `--strict` om även hela den ändrade modulen måste vara bevisad före sparning.
+
+### Specialiserade pass i Java
+
+| API | Användning |
+|---|---|
+| `AsmRegisterAllocator.allocate` | Tilldela virtuella register med graffärgning, låt kompatibla värden dela register och använd stackplatser eller återskapa enkla värden vid registerbrist. |
+| `AsmOptimizer.optimize(program, true)` | Återanvända värden på privata stackplatser och ta bort upprepade läsningar eller skrivningar. Kräver stabilt minne utan observerbara sidoeffekter. |
+| `AsmOptimizer.optimizeFunctions` | Infoga små funktioner, bryta ut gemensam kod, ersätta svansanrop med hopp, specialisera argument och ta bort oanropade funktioner. Kräver kända ingångar och privata anropsramar. |
+| `AsmX87Planner.lower` och `AsmOptimizer.optimizeX87` | Planera x87-stacken, återanvända värden, förenkla laddningar och stackbyten samt välja operandordning. Den fysiska optimeringen kräver känt ingångsdjup, maskerade undantag och att berörda statusfält inte observeras. |
+| `AsmOptimizer.vectorize` | Packa fyra oberoende beräkningar med enkel precision eller två med dubbel precision till SIMD under särskilda minnes- och flyttalsvillkor. |
+| `AsmOptimizer.superoptimize` | Söka efter kortare, symboliskt verifierade alternativ till korta raka heltalssekvenser inom en given sökbudget. |
+| `AsmOptimizer.optimizeSize` | Pröva kombinationer av omskrivningar och mäta hela modulens storlek före länkning. |
+| `AsmCompressedSize.search` och `AsmAnnealing.search` | Uppskatta komprimerbarhet och provlänka kandidater med olika registerval, instruktionsföljder och placeringar av kod, data och sektioner. Sök bland regelkombinationer med systematisk genomgång eller simulerad glödgning. |
+
+För ett 4K-intro är **storleken efter packning** avgörande. I [ett av Win32-testerna](#mindre-maskinkod-kan-ge-en-större-packad-fil) krympte koden från 24 till 21 byte medan den packade filen växte med en byte. Använd bara betrodda program vid provlänkning som kör de byggda filerna. [API, sökbudgetar och begränsningar](INSTRUCTIONS.md#komprimeringsmedveten-sökning-fas-37).
 
 ## Installation på Windows x64
 
