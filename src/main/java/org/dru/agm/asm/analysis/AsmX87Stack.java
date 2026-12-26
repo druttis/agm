@@ -83,7 +83,8 @@ public record AsmX87Stack(Map<Integer, State> before, Map<Integer, State> after)
         final var node = site.node();
         if (node.opcode() == AsmOpcode.EMMS || effects.fpuState() == AsmEffects.FpuState.X87_RESET)
             return new State(Status.KNOWN, List.of());
-        if (effects.flow() == AsmEffects.Flow.CALL || effects.fpuState() == AsmEffects.FpuState.MMX)
+        if (effects.fpuState() == AsmEffects.FpuState.X87_RESTORE
+                || effects.flow() == AsmEffects.Flow.CALL || effects.fpuState() == AsmEffects.FpuState.MMX)
             return unknown(Status.UNKNOWN);
         if (input.status() != Status.KNOWN || effects.fpuState() != AsmEffects.FpuState.X87)
             return input;

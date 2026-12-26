@@ -151,7 +151,7 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
             case TWORD -> 't';
             case OWORD -> 'o';
             case YWORD -> 'y';
-            case ENV28 -> throw new IllegalArgumentException("Invalid storage width");
+            case ENV28, STATE108 -> throw new IllegalArgumentException("Invalid storage width");
         };
     }
 
@@ -184,9 +184,11 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
             else
                 output.append(", ");
             final var reference = node.references().get(i / size.bytes());
-            if (reference != null)
-                output.append(offset(name(reference.symbol()), reference.addend()));
-            else {
+            if (reference != null) {
+                final var subtract = node.subtrahends().get(i / size.bytes());
+                final var expression = name(reference.symbol()) + (subtract == null ? "" : "-" + name(subtract));
+                output.append(offset(expression, reference.addend()));
+            } else {
                 output.append("0x");
                 for (int j = size.bytes() - 1; j >= 0; j--)
                     output.append(HEX.toHexDigits(bytes[i + j]));
@@ -242,7 +244,8 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
                         output.append('a').append(width.bits()).append(' ');
                     if (m.base() == RIP && m.symbol() == null)
                         after = "..@after" + nextLabel++;
-                    yield memory(m, node.opcode() == AsmOpcode.LEA || node.opcode() == AsmOpcode.FSTENV, after);
+                    yield memory(m, node.opcode() == AsmOpcode.LEA || node.opcode() == AsmOpcode.FSTENV
+                            || node.opcode() == AsmOpcode.FNSAVE || node.opcode() == AsmOpcode.FRSTOR, after);
                 }
                 default -> throw new IllegalArgumentException("Unsupported operand: " + operand);
             });

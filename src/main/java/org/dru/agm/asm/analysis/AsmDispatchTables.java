@@ -42,6 +42,7 @@ public record AsmDispatchTables(Map<Integer, Targets> sites) {
                     }
                     if (!(node instanceof AsmDataNode data) || data.size() != m.size()) break;
                     for (final var entry : data.references().entrySet()) {
+                        if (data.subtrahends().containsKey(entry.getKey())) continue;
                         final long index = count + entry.getKey();
                         final var ref = entry.getValue();
                         if (index >= first && index <= last && ref.addend() == 0

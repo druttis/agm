@@ -248,7 +248,11 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
     }
 
     private long evaluate(final List<AsmSourceToken> tokens) {
-        final var values = expanded(tokens).stream().map(Token::value).toList();
+        return evaluateExpanded(expanded(tokens));
+    }
+
+    private long evaluateExpanded(final List<Token> tokens) {
+        final var values = tokens.stream().map(Token::value).toList();
         try {
             return new AsmPreprocessorExpression(values, options.maxDepth()).evaluate();
         } catch (final IllegalStateException limit) {
@@ -427,7 +431,15 @@ public final class AsmPreprocessorVisitor implements AsmSourceVisitor<Void> {
     @Override
     public void visitLine(final AsmSourceLine line, final Void context) {
         final var uses = new ArrayList<Frame>();
-        final var tokens = expand(parameters(words(line.content())), depth, uses);
+        final var content = words(line.content());
+        if (!content.isEmpty() && content.getFirst().value().equalsIgnoreCase("%rotate")) {
+            if (call == null) throw error(Kind.UNSUPPORTED, "%rotate outside a macro");
+            if (call.arguments.isEmpty()) throw error(Kind.SYNTAX, "%rotate requires macro arguments");
+            final long count = evaluateExpanded(expand(parameters(content.subList(1, content.size())), depth, uses));
+            Collections.rotate(call.arguments, -Math.floorMod(count, call.arguments.size()));
+            return;
+        }
+        final var tokens = expand(parameters(content), depth, uses);
         if (tokens.isEmpty())
             return;
         final boolean label = tokens.size() >= 2 && tokens.get(1).value().equals(":");

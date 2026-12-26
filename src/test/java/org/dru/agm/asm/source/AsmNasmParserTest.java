@@ -3,6 +3,7 @@ package org.dru.agm.asm.source;
 import org.dru.agm.asm.analysis.AsmSymbolAnalysisVisitor;
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.codegen.nasm.*;
+import org.dru.agm.asm.instruction.AsmEffects;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.source.AsmNasmParser.*;
 import org.dru.agm.asm.x86.*;
@@ -166,6 +167,74 @@ class AsmNasmParserTest {
                     aligned resd 1
                     alignb 16
                     """.formatted(wide ? 64 : 32, wide ? "rel " : "", wide ? "dq" : "dd"));
+        }
+    }
+
+    @Test
+    void stateImageEffectsAndInvalidInputs() {
+        final var target = new AsmTarget(BITS32, Set.of(AsmFeature.X87));
+        final var source = expand("fnsave [esp]\nfrstor [esp]\n");
+        final var code = AsmNasmParser.parse(source, target).program().sections().getFirst().children();
+        final var save = (AsmInstructionNode) code.getFirst();
+        final var restore = (AsmInstructionNode) code.getLast();
+        final var a = AsmEffects.analyze(save, target);
+        final var b = AsmEffects.analyze(restore, target);
+        assertEquals(108, ((AsmMemory) save.operands().getFirst()).size().bytes());
+        assertTrue(a.writesMemory() && !a.readsMemory() && a.reads().contains(AsmRegister.ST7));
+        assertTrue(b.readsMemory() && !b.writesMemory() && b.writes().contains(AsmRegister.ST7));
+        assertEquals(AsmEffects.FpuState.X87_RESET, a.fpuState());
+        assertEquals(AsmEffects.FpuState.X87_RESTORE, b.fpuState());
+        assertThrows(ParseException.class, () -> AsmNasmParser.parse(source, new AsmTarget(BITS32, Set.of())));
+        for (final var input : List.of("frstor eax", "fnsave dword [esp]",
+                "section .text\nfirst: ret\nsection .data\nsecond: dw second-first"))
+            assertThrows(ParseException.class, () -> AsmNasmParser.parse(expand(input), target));
+    }
+
+    @Test
+    @Tag("native")
+    void win32PlayerInputs(@TempDir final Path dir) throws Exception {
+        for (final var input : List.of("""
+                section .data
+                    dw patch_0 - patches_data
+                patches_data:
+                    db 1
+                patch_0:
+                    db 0
+                """, """
+                section .text
+                render:
+                    sub esp, 108
+                    fnsave [esp]
+                    frstor [esp]
+                    add esp, 108
+                    ret
+                """, """
+                %macro emit_bytes 1-*
+                    %rep %0
+                        db %1
+                        %rotate 1
+                    %endrep
+                %endmacro
+                section .data
+                emit_bytes 1, 2
+                """, """
+                %macro outer 3
+                    %rotate -4
+                    inner %1, %2
+                    db %1, %2, %3
+                %endmacro
+                %macro inner 2
+                    %rotate 1
+                    db %1
+                %endmacro
+                section .data
+                outer 1, 2, 3
+                """)) {
+            compare(dir, BITS32, AsmNasmFormat.WIN32, input);
+            final var path = Files.writeString(dir.resolve("repro.asm"), input);
+            assertEquals(0, AsmCli.run(new String[]{path.toString(), "--format", "win32", "--features",
+                    "x87", "--goal", "size", "--relocatable-code", "--output-mode", "expanded", "--preview"},
+                    System.out, System.err));
         }
     }
 

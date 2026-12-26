@@ -6,15 +6,15 @@ import org.dru.agm.asm.module.*;
 import org.dru.agm.asm.operand.AsmMemory;
 import org.dru.agm.asm.operand.AsmSymbolReference;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.*;
 
 import static org.dru.agm.asm.module.AsmSectionFlag.*;
 
 /** Checks module invariants. All declarations are visible before visiting the first section. */
 public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
     private final AsmProgramNode program;
-    private final Set<String> definitions = new HashSet<>();
+    private final Map<String, AsmSection> definitions = new HashMap<>();
+    private final Map<AsmSymbol, Set<AsmSymbol>> differences = new HashMap<>();
     private final Set<String> sections = new HashSet<>();
     private AsmSection section;
 
@@ -29,8 +29,15 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
     @Override
     public Void visitProgramNode(final AsmProgramNode node, final Void context) {
         super.visitProgramNode(node, context);
+        differences.forEach((left, rights) -> {
+            final var owner = definitions.get(left.name());
+            for (final var right : rights)
+                if (owner == null || !owner.equals(definitions.get(right.name())))
+                    throw new IllegalArgumentException("Data difference requires labels in the same section: "
+                            + left.name() + "-" + right.name());
+        });
         for (final var symbol : program.symbols().symbols().values())
-            if (symbol.binding() != AsmBinding.EXTERN && !definitions.contains(symbol.name()))
+            if (symbol.binding() != AsmBinding.EXTERN && !definitions.containsKey(symbol.name()))
                 throw new IllegalArgumentException("Missing definition: " + symbol.name());
         return null;
     }
@@ -57,7 +64,7 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
 
     private void define(final AsmSymbol symbol) {
         declared(symbol);
-        if (!definitions.add(symbol.name()))
+        if (definitions.putIfAbsent(symbol.name(), section) != null)
             throw error("Duplicate definition: " + symbol.name());
         if (symbol.kind() == AsmSymbolKind.FUNCTION)
             requireCode(symbol.name());
@@ -97,6 +104,10 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
     @Override
     public Void visitDataNode(final AsmDataNode node, final Void context) {
         node.references().values().forEach(ref -> declared(ref.symbol()));
+        node.subtrahends().forEach((index, right) -> {
+            declared(right);
+            differences.computeIfAbsent(node.references().get(index).symbol(), key -> new HashSet<>()).add(right);
+        });
         if (!section.flags().contains(INITIALIZED))
             throw error("Initialized data in uninitialized section");
         return null;
