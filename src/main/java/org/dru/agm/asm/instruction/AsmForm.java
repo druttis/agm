@@ -1,6 +1,7 @@
 package org.dru.agm.asm.instruction;
 
 import org.dru.agm.asm.ast.AsmInstructionNode;
+import org.dru.agm.asm.operand.AsmDifference;
 import org.dru.agm.asm.operand.AsmMemory;
 import org.dru.agm.asm.x86.*;
 
@@ -19,7 +20,8 @@ public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, 
             case CVTPS2PI -> Set.of(AsmFeature.MMX, AsmFeature.SSE);
             case PMOVMSKB, CVTPI2PS -> operands.getLast().kind() == AsmOperandSpec.Kind.MM
                     ? Set.of(AsmFeature.MMX, AsmFeature.SSE) : Set.of(feature);
-            case FCMOVB, FCMOVNB -> Set.of(AsmFeature.X87, AsmFeature.CMOV);
+            case FISTTP -> Set.of(AsmFeature.X87, AsmFeature.SSE3);
+            case FCMOVB, FCMOVNB, FCMOVBE, FCMOVE, FCMOVNBE, FCMOVNE, FCMOVNU, FCMOVU -> Set.of(AsmFeature.X87, AsmFeature.CMOV);
             default -> feature == null ? Set.of() : Set.of(feature);
         };
     }
@@ -28,7 +30,7 @@ public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, 
         if (opcode != node.opcode() || operands.size() != node.operands().size()
                 || !modes.contains(target.mode()))
             return false;
-        if (node.encoding().addressPrefix() && (!opcode.implicitAddress()
+        if (node.encoding().addressPrefix() && (!opcode.implicitAddress() || opcode == AsmOpcode.MOVSD && !operands.isEmpty()
                 || !target.mode().supportsAddressSize(node.implicitAddressSizeIn(target.mode()))))
             return false;
         for (final var required : requiredFeatures())
@@ -37,6 +39,11 @@ public record AsmForm(AsmOpcode opcode, Set<AsmMode> modes, AsmFeature feature, 
         boolean highByte = false;
         for (int i = 0; i < operands.size(); i++) {
             final var operand = node.operands().get(i);
+            if (operand instanceof AsmDifference && switch (opcode) {
+                case MOV, ADD, ADC, SUB, SBB, AND, OR, XOR, CMP, TEST -> false;
+                default -> true;
+            })
+                return false;
             if (!operands.get(i).matches(operand))
                 return false;
             if (operand instanceof AsmRegister r) {

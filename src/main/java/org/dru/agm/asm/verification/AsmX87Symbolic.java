@@ -20,12 +20,33 @@ public final class AsmX87Symbolic {
     private final List<BitVecExpr> stack = new ArrayList<>();
     private final List<Store> stores = new ArrayList<>();
     private BoolExpr c1;
+    private BitVecExpr comparison;
+    private BoolExpr invalid;
+    private BoolExpr denormal;
 
     private AsmX87Symbolic(final Context ctx, final int depth) {
         this.ctx = ctx;
+        comparison = ctx.mkBVConst("initialC320", 3);
+        invalid = ctx.mkBoolConst("initialIE");
+        denormal = ctx.mkBoolConst("initialDE");
         c1 = ctx.mkBoolConst("initialC1");
         for (int i = 0; i < depth; i++)
             stack.add(ctx.mkBVConst("st" + i, 80));
+    }
+
+    private void testZero(final BitVecExpr value) {
+        final var exponent = ctx.mkExtract(78, 64, value);
+        final var significand = ctx.mkExtract(63, 0, value);
+        final var tiny = ctx.mkEq(exponent, ctx.mkBV(0, 15));
+        final var zero = ctx.mkAnd(tiny, ctx.mkEq(significand, ctx.mkBV(0, 64)));
+        final var unsupported = ctx.mkAnd(ctx.mkNot(tiny), ctx.mkEq(ctx.mkExtract(63, 63, value), ctx.mkBV(0, 1)));
+        final var nan = ctx.mkAnd(ctx.mkEq(exponent, ctx.mkBV(32767, 15)),
+                ctx.mkNot(ctx.mkEq(significand, ctx.mkBV(Long.MIN_VALUE, 64))));
+        final var unordered = ctx.mkOr(unsupported, nan);
+        invalid = ctx.mkOr(invalid, unordered);
+        denormal = ctx.mkOr(denormal, ctx.mkAnd(tiny, ctx.mkNot(zero)));
+        final var sign = ctx.mkZeroExt(2, ctx.mkExtract(79, 79, value));
+        comparison = (BitVecExpr) ctx.mkITE(unordered, ctx.mkBV(7, 3), ctx.mkITE(zero, ctx.mkBV(4, 3), sign));
     }
 
     private boolean execute(final AsmProgramNode program, final Observation observation) {
@@ -39,6 +60,10 @@ public final class AsmX87Symbolic {
             final int i = arg instanceof AsmRegister r ? r.index() : 0;
             c1 = ctx.mkFalse();
             switch (n.opcode()) {
+                case FTST -> {
+                    if (stack.isEmpty()) return false;
+                    testZero(stack.getFirst());
+                }
                 case FLD1, FLDZ -> {
                     if (stack.size() == 8)
                         return false;
@@ -108,8 +133,12 @@ public final class AsmX87Symbolic {
             if (a.stack.size() != b.stack.size())
                 return DIFFERENT;
             final var equal = new ArrayList<BoolExpr>();
-            if (observation == Observation.STATUS)
+            if (observation == Observation.STATUS) {
                 equal.add(ctx.mkEq(a.c1, b.c1));
+                equal.add(ctx.mkEq(a.comparison, b.comparison));
+                equal.add(ctx.mkEq(a.invalid, b.invalid));
+                equal.add(ctx.mkEq(a.denormal, b.denormal));
+            }
             for (int i = 0; i < a.stack.size(); i++)
                 equal.add(ctx.mkEq(a.stack.get(i), b.stack.get(i)));
             return switch (solver.check(ctx.mkNot(ctx.mkAnd(equal.toArray(BoolExpr[]::new))))) {

@@ -53,6 +53,8 @@ public record AsmLinkContracts(Map<AsmSymbol, Long> addresses, Map<AsmSymbol, As
     }
 
     private AsmOperand resolve(final AsmOperand operand, final AsmInstructionNode n, final AsmTarget target) {
+        if (operand instanceof AsmDifference)
+            throw new IllegalArgumentException("Unresolved layout-dependent immediate");
         if (operand instanceof AsmMemory m && m.symbol() != null) {
             if (m.subtract() != null || m.addressSizeIn(target.mode()) != AsmAddressSize.BITS32)
                 throw new IllegalArgumentException("Unsupported memory relocation");
@@ -67,7 +69,10 @@ public record AsmLinkContracts(Map<AsmSymbol, Long> addresses, Map<AsmSymbol, As
             return new AsmMemory(m.size(), m.addressSize(), m.base(), m.index(), m.scale(),
                     relocate(m.symbol(), m.displacement(), target), null);
         }
-        if (operand instanceof AsmSymbolReference ref && n.opcode() == MOV) {
+        if (operand instanceof AsmSymbolReference ref && switch (n.opcode()) {
+            case MOV, ADD, ADC, SUB, SBB, AND, OR, XOR, CMP, TEST -> true;
+            default -> false;
+        }) {
             final var dst = n.operands().getFirst();
             if (!(dst instanceof AsmRegister r && r.size() == AsmOperandSize.DWORD
                     || dst instanceof AsmMemory m && m.size() == AsmOperandSize.DWORD))

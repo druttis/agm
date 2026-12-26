@@ -151,13 +151,18 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
             case TWORD -> 't';
             case OWORD -> 'o';
             case YWORD -> 'y';
-            case ENV28, STATE108 -> throw new IllegalArgumentException("Invalid storage width");
+            case ENV14, ENV28, STATE94, STATE108 -> throw new IllegalArgumentException("Invalid storage width");
         };
+    }
+
+    private String difference(final AsmDifference value) {
+        return offset(name(value.left()) + "-" + name(value.right()), value.addend());
     }
 
     @Override
     public Void visitReserveNode(final AsmReserveNode node, final Void context) {
-        output.append("    res").append(suffix(node.size())).append(' ').append(node.count()).append('\n');
+        output.append("    res").append(suffix(node.size())).append(' ').append(
+                node.difference() == null ? Long.toString(node.count()) : difference(node.difference())).append('\n');
         return null;
     }
 
@@ -237,6 +242,7 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
                 case AsmRegister r -> lower(r);
                 case AsmImmediate i -> (node.encoding() == AsmInstructionNode.Encoding.SIGNED_BYTE ? "byte " : "")
                         + i.value();
+                case AsmDifference value -> difference(value);
                 case AsmSymbolReference ref -> offset(name(ref.symbol()), ref.addend());
                 case AsmMemory m -> {
                     final var width = m.addressSizeIn(mode);
@@ -244,8 +250,10 @@ public final class AsmNasmWriterVisitor extends AsmAbstractVisitor<Void, Void> {
                         output.append('a').append(width.bits()).append(' ');
                     if (m.base() == RIP && m.symbol() == null)
                         after = "..@after" + nextLabel++;
-                    yield memory(m, node.opcode() == AsmOpcode.LEA || node.opcode() == AsmOpcode.FSTENV
-                            || node.opcode() == AsmOpcode.FNSAVE || node.opcode() == AsmOpcode.FRSTOR, after);
+                    yield memory(m, node.opcode() == AsmOpcode.LEA || switch (m.size()) {
+                        case ENV14, ENV28, STATE94, STATE108 -> true;
+                        default -> false;
+                    }, after);
                 }
                 default -> throw new IllegalArgumentException("Unsupported operand: " + operand);
             });

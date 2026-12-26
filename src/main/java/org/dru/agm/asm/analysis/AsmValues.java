@@ -90,7 +90,7 @@ public record AsmValues(Map<Integer, State> before, Map<Integer, State> after) {
         }
         final var result = new State(values, copies);
         // A zero repeat count can leave the original index and count intact.
-        return node.opcode() == REP_STOSD ? result.join(in) : result;
+        return node.opcode().repeated() ? result.join(in) : result;
     }
 
     private static AsmKnownBits evaluate(final AsmInstructionNode node, final AsmRegister dst, final State in) {

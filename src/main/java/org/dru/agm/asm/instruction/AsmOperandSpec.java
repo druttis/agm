@@ -16,7 +16,8 @@ public record AsmOperandSpec(Kind kind, AsmOperandSize size, AsmAccess access) {
             case GPR_REG -> operand instanceof AsmRegister r && r.family() == GPR && r.size() == size;
             case MEM -> operand instanceof AsmMemory m && m.size() == size;
             case ADDRESS -> operand instanceof AsmMemory;
-            case IMM, SIGNED_IMM -> operand instanceof AsmImmediate i && i.fits(size.bits(), kind == Kind.SIGNED_IMM);
+            case IMM, SIGNED_IMM -> operand instanceof AsmDifference
+                    || operand instanceof AsmImmediate i && i.fits(size.bits(), kind == Kind.SIGNED_IMM);
             case COUNT -> operand == AsmRegister.CL;
             case SYMBOL -> operand instanceof AsmSymbolReference;
             case ST -> operand instanceof AsmRegister r && r.family() == X87;

@@ -99,7 +99,7 @@ class AsmKlangTest {
     @Test
     void rejectsUnsupportedForms() {
         for (final var line : List.of("fist qword [esp]", "fimul byte [eax]", "fcmovb st1,st0",
-                "bt dword [eax],ax", "loopne eax", "rep lodsd", "pushad eax", "cmp al,dword 4")) {
+                "bt dword [eax],ax", "loopne eax", "rep lodsq", "pushad eax", "cmp al,dword 4")) {
             final var file = AsmSourceFile.parse(Path.of("invalid.asm"), line);
             assertThrows(AsmNasmParser.ParseException.class,
                     () -> AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(file), TARGET), line);

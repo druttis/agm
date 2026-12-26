@@ -20,6 +20,120 @@ import static org.dru.agm.asm.x86.AsmRegister.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AsmCompatibilityTest {
+    @Test
+    @Tag("native")
+    void playerInstructionsAndRelocations(@TempDir final Path dir) throws Exception {
+        final var source = """
+                extern other
+                section .data
+                patches_data: db 1,2
+                section .text
+                add esi, patches_data
+                adc dword [edi], other + 4
+                sub edx, patches_data - 1
+                shrd ebx, ecx, 30
+                shld [edi], dx, cl
+                setnz cl
+                setp al
+                setb al
+                setnp ah
+                setbe [edi]
+                movsd
+                rep movsd
+                rep lodsd
+                repe cmpsw
+                repnz scasb
+                ret
+                """;
+        final var format = AsmNasmFormat.WIN32;
+        final var program = parse(BITS32, source);
+        final var generated = AsmNasmWriterVisitor.generate(program, format);
+        assertArrayEquals(assemble(dir, format, source), assemble(dir, format, generated), generated);
+        final var path = Files.writeString(dir.resolve("player.asm"), source);
+        assertEquals(0, AsmCli.run(new String[]{path.toString(), "--format", "win32", "--features",
+                "x87", "--goal", "size", "--relocatable-code", "--output-mode", "expanded", "--preview"},
+                System.out, System.err));
+    }
+
+    @Test
+    @Tag("native")
+    void explicitX87ContractVerifiesFtst(@TempDir final Path dir) throws Exception {
+        final var path = Files.writeString(dir.resolve("ftst.asm"), "ftst\nret\n");
+        final var output = new java.io.ByteArrayOutputStream();
+        assertEquals(0, AsmCli.run(new String[]{path.toString(), "--format", "win32", "--features",
+                "x87", "--goal", "size", "--relocatable-code", "--x87-depth", "1", "--preview"},
+                new java.io.PrintStream(output), System.err));
+        assertTrue(output.toString().contains("Verification PROVED (UNSAT for x87"), output::toString);
+        final var test = parse(BITS32, "ftst\nret", AsmFeature.X87);
+        final var limits = new AsmFlow.Limits(10, 1);
+        assertEquals(AsmVerification.Verdict.INCONCLUSIVE, AsmVerification.check(test, test, limits, 0).verdict());
+        assertEquals(AsmVerification.Verdict.INCONCLUSIVE, AsmVerification.check(test,
+                parse(BITS32, "ret", AsmFeature.X87), limits, 1).verdict());
+    }
+
+    @Test
+    void conditionsAndDoubleShifts() {
+        final var sites = AsmControlFlow.build(parse(BITS64, """
+                setnz cl
+                setp al
+                setb r9b
+                setnp ah
+                setle [r8]
+                cmovna r9, [r10]
+                shrd ebx, ecx, 30
+                shld [rdi], r12, cl
+                shrd dx, bx, 16
+                shld ax, cx, 17
+                shrd rax, rbx, 64
+                """, AsmFeature.CMOV)).sites();
+        assertEquals(Set.of(Flag.ZF), sites.get(0).effects().flagsRead());
+        assertEquals(Set.of(Flag.PF), sites.get(1).effects().flagsRead());
+        assertEquals(Set.of(Flag.CF), sites.get(2).effects().flagsRead());
+        assertEquals(Set.of(AH), sites.get(3).effects().writes());
+        assertTrue(sites.get(4).effects().writesMemory());
+        assertEquals(Set.of(Flag.ZF, Flag.SF, Flag.OF), sites.get(4).effects().flagsRead());
+        assertEquals(Set.of(Flag.CF, Flag.ZF), sites.get(5).effects().flagsRead());
+        assertEquals(Set.of(EBX, ECX), sites.get(6).effects().reads());
+        assertEquals(Set.of(Flag.OF, Flag.AF), sites.get(6).effects().flagsUndefined());
+        assertEquals(Set.of(RDI, R12, CL), sites.get(7).effects().reads());
+        assertTrue(sites.get(7).effects().readsMemory() && sites.get(7).effects().writesMemory());
+        assertTrue(sites.get(8).effects().flagsWritten().contains(Flag.CF));
+        assertEquals(AsmEffects.ARITHMETIC, sites.get(9).effects().flagsUndefined());
+        assertTrue(sites.get(10).effects().flagsWritten().isEmpty());
+        for (final var line : List.of("setb ax", "setnp word [rax]", "cmovp ax, bx", "shrd eax, bx, cl",
+                "shld al, bl, 1", "shrd ax, [rax], 2", "shld eax, ebx, dl", "shrd eax, ebx, 256",
+                "movsd xmm1, xmm2", "a16 movsd", "rep movsd eax", "add esi, absent"))
+            assertThrows(IllegalArgumentException.class, () -> parse(BITS64, line), line);
+    }
+
+    @Test
+    void stringMoveAndScalarMoveAreSeparate() {
+        final var graph = AsmControlFlow.build(parse(BITS64,
+                "movsd\nmovsd xmm0, xmm1\na32 rep movsd\nrepne scasb", AsmFeature.SSE2));
+        final var plain = graph.sites().getFirst().effects();
+        assertEquals(Set.of(RSI, RDI), plain.reads());
+        assertEquals(plain.reads(), plain.writes());
+        assertTrue(plain.readsMemory() && plain.writesMemory());
+        assertEquals(Set.of(Flag.DF), plain.flagsRead());
+        assertEquals(Set.of(XMM0), graph.sites().get(1).effects().writes());
+        assertEquals(Set.of(ECX, ESI, EDI), graph.sites().get(2).effects().reads());
+        final var regs = new ArrayList<>(Collections.nCopies(16, 0L));
+        regs.set(RDI.index(), 8L);
+        regs.set(RCX.index(), 2L);
+        final var memory = AsmMemoryImage.UNMAPPED.map(0, new byte[]{1,2,3,4,5,6,7,8}, true, false)
+                .map(8, new byte[4], true, true);
+        final var input = new AsmEmulator.State(regs, Map.of(Flag.DF, false), memory, null);
+        final var copy = AsmEmulator.runString(graph.program().target(), graph.sites().get(2).node(), input, 2);
+        assertEquals("#fault", copy.exit());
+        assertEquals(1, copy.steps());
+        assertEquals(12L, copy.state().registers().get(RDI.index()));
+        assertEquals(1L, copy.state().registers().get(RCX.index()));
+        assertEquals(4L, copy.state().registers().get(RSI.index()));
+        final var scan = AsmEmulator.runString(graph.program().target(), graph.sites().get(3).node(), input, 2);
+        assertEquals(1, scan.steps());
+        assertTrue(scan.state().flags().get(Flag.ZF));
+    }
+
     private static AsmProgramNode parse(final AsmMode mode, final String text, final AsmFeature... features) {
         final var file = AsmSourceFile.parse(Path.of("module.asm"), text);
         return AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(file), new AsmTarget(mode, Set.of(features))).program();

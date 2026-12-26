@@ -3,6 +3,7 @@ package org.dru.agm.asm.validation;
 import org.dru.agm.asm.ast.*;
 import org.dru.agm.asm.instruction.AsmInstructions;
 import org.dru.agm.asm.module.*;
+import org.dru.agm.asm.operand.AsmDifference;
 import org.dru.agm.asm.operand.AsmMemory;
 import org.dru.agm.asm.operand.AsmSymbolReference;
 
@@ -33,7 +34,7 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
             final var owner = definitions.get(left.name());
             for (final var right : rights)
                 if (owner == null || !owner.equals(definitions.get(right.name())))
-                    throw new IllegalArgumentException("Data difference requires labels in the same section: "
+                    throw new IllegalArgumentException("Symbol difference requires labels in the same section: "
                             + left.name() + "-" + right.name());
         });
         for (final var symbol : program.symbols().symbols().values())
@@ -101,13 +102,16 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
         return super.visitTimesNode(node, context);
     }
 
+    private void difference(final AsmSymbol left, final AsmSymbol right) {
+        declared(left);
+        declared(right);
+        differences.computeIfAbsent(left, key -> new HashSet<>()).add(right);
+    }
+
     @Override
     public Void visitDataNode(final AsmDataNode node, final Void context) {
         node.references().values().forEach(ref -> declared(ref.symbol()));
-        node.subtrahends().forEach((index, right) -> {
-            declared(right);
-            differences.computeIfAbsent(node.references().get(index).symbol(), key -> new HashSet<>()).add(right);
-        });
+        node.subtrahends().forEach((index, right) -> difference(node.references().get(index).symbol(), right));
         if (!section.flags().contains(INITIALIZED))
             throw error("Initialized data in uninitialized section");
         return null;
@@ -117,7 +121,8 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
     public Void visitReserveNode(final AsmReserveNode node, final Void context) {
         if (!section.flags().contains(UNINITIALIZED))
             throw error("Reserve requires uninitialized storage");
-        if (node.count() > Long.MAX_VALUE / node.size().bytes())
+        if (node.difference() != null) difference(node.difference().left(), node.difference().right());
+        else if (node.count() > Long.MAX_VALUE / node.size().bytes())
             throw error("Reservation byte count overflows");
         return null;
     }
@@ -131,6 +136,7 @@ public final class AsmValidationVisitor extends AsmAbstractVisitor<Void, Void> {
             throw new IllegalArgumentException(section.name() + ": " + e.getMessage(), e);
         }
         for (final var operand : node.operands()) {
+            if (operand instanceof AsmDifference diff) difference(diff.left(), diff.right());
             if (operand instanceof AsmSymbolReference ref)
                 declared(ref.symbol());
             if (operand instanceof AsmMemory memory && memory.symbol() != null)

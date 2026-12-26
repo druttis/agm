@@ -60,7 +60,7 @@ public record AsmLiveness(List<Live> before, List<Live> after) {
                 flags.addAll(before.get(next).flags());
             }
             after.set(i, new Live(registers, flags));
-            if (site.node().opcode() != AsmOpcode.REP_STOSD)
+            if (!site.node().opcode().repeated())
                 for (final var write : effect.writes())
                     registers.removeIf(r -> write.writeCovers(r, mode));
             registers.addAll(effect.reads());
@@ -68,7 +68,8 @@ public record AsmLiveness(List<Live> before, List<Live> after) {
             flags.removeAll(effect.flagsUndefined());
             flags.addAll(effect.flagsRead());
             // Relative ST indices move on push/pop. Keep the aliased bank live across transitions.
-            if (effect.x87Delta() != 0 || effect.fpuState() == AsmEffects.FpuState.MMX
+            if (effect.x87Delta() != 0 || effect.fpuState() == AsmEffects.FpuState.X87_REMAP
+                    || effect.fpuState() == AsmEffects.FpuState.X87_CONDITIONAL_PUSH || effect.fpuState() == AsmEffects.FpuState.MMX
                     || effect.fpuState() == AsmEffects.FpuState.EMPTY_TAGS)
                 registers.addAll(EnumSet.range(AsmRegister.ST0, AsmRegister.MM7));
             final var input = effect.flow() == AsmEffects.Flow.CALL ? ALL : new Live(registers, flags);

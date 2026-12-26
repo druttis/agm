@@ -11,10 +11,16 @@ import java.util.*;
 
 /** A proof covers all inputs satisfying the model. A counterexample must replay concretely. */
 public record AsmVerification(Verdict verdict, AsmTarget target, AsmFlow.Limits limits, String reason,
-                              long verificationNanos, Optional<AsmEmulator.State> counterexample) {
+                              long verificationNanos, Optional<AsmEmulator.State> counterexample, int x87Depth) {
     public enum Verdict { PROVED, COUNTEREXAMPLE, INCONCLUSIVE }
 
+    public AsmVerification(final Verdict verdict, final AsmTarget target, final AsmFlow.Limits limits,
+                           final String reason, final long verificationNanos, final Optional<AsmEmulator.State> counterexample) {
+        this(verdict, target, limits, reason, verificationNanos, counterexample, -1);
+    }
+
     public AsmVerification {
+        if (x87Depth < -1 || x87Depth > 8) throw new IllegalArgumentException("Invalid x87 depth");
         Objects.requireNonNull(verdict);
         Objects.requireNonNull(target);
         Objects.requireNonNull(limits);
@@ -23,8 +29,12 @@ public record AsmVerification(Verdict verdict, AsmTarget target, AsmFlow.Limits 
             throw new IllegalArgumentException("Invalid verification report");
     }
 
-    public String model() { return "Z3 integer bit-vectors and flat byte arrays"; }
+    public String model() {
+        return x87Depth >= 0 ? "Z3 x87 register bit-vectors" : "Z3 integer bit-vectors and flat byte arrays";
+    }
     public String assumptions() {
+        if (x87Depth >= 0)
+            return "Flat x87 register code, contiguous depth " + x87Depth + ", masked exceptions, stack and status observed";
         return "Physical start and global code entries, RET as exit, all GPRs, arithmetic flags, DF, memory and faults observable";
     }
     public int timeoutMillisPerQuery() { return AsmSymbolic.TIMEOUT_MS; }
@@ -45,6 +55,32 @@ public record AsmVerification(Verdict verdict, AsmTarget target, AsmFlow.Limits 
     public static AsmVerification check(final AsmProgramNode original, final AsmProgramNode candidate,
                                         final AsmFlow.Limits limits) {
         return check(original, candidate, limits, AsmLinkContracts.NONE);
+    }
+
+    /** Use the explicit entry contract only for flat x87 fragments with a matching exit. */
+    public static AsmVerification check(final AsmProgramNode original, final AsmProgramNode candidate,
+                                        final AsmFlow.Limits limits, final int depth) {
+        final var report = check(original, candidate, limits);
+        if (depth < 0 || report.verdict() != Verdict.INCONCLUSIVE) return report;
+        final long start = System.nanoTime();
+        final var fragments = new ArrayList<AsmProgramNode>();
+        final var exits = new HashSet<Boolean>();
+        for (final var program : List.of(original, candidate)) {
+            if (program.sections().size() != 1 || !program.symbols().symbols().isEmpty()) return report;
+            final var section = program.sections().getFirst();
+            final var nodes = section.children();
+            if (!section.section().equals(AsmSection.TEXT) || nodes.size() > limits.steps()) return report;
+            final boolean ret = !nodes.isEmpty() && nodes.getLast() instanceof AsmInstructionNode last
+                    && last.opcode() == AsmOpcode.RET && last.operands().isEmpty();
+            exits.add(ret);
+            final var body = nodes.subList(0, nodes.size() - (ret ? 1 : 0));
+            if (body.stream().anyMatch(n -> !(n instanceof AsmInstructionNode))) return report;
+            fragments.add(program.withSections(List.of(section.withChildren(body))));
+        }
+        if (exits.size() != 1 || AsmX87Symbolic.verify(fragments.getFirst(), fragments.getLast(), depth,
+                AsmX87Symbolic.Observation.STATUS) != AsmSymbolic.Result.EQUIVALENT) return report;
+        return new AsmVerification(Verdict.PROVED, original.target(), limits, "UNSAT for x87 stack and status",
+                report.verificationNanos() + System.nanoTime() - start, Optional.empty(), depth);
     }
 
     private static Set<AsmSymbol> globals(final AsmProgramNode program) {
@@ -109,7 +145,8 @@ public record AsmVerification(Verdict verdict, AsmTarget target, AsmFlow.Limits 
                 final var section = original.sections().get(i);
                 if (section.section().flags().contains(AsmSectionFlag.EXECUTE)) continue;
                 if (section != candidate.sections().get(i) || section.children().stream().anyMatch(n ->
-                        !(n instanceof AsmLabelNode || n instanceof AsmReserveNode || n instanceof AsmAlignNode
+                        !(n instanceof AsmLabelNode || n instanceof AsmAlignNode
+                                || n instanceof AsmReserveNode reserve && reserve.difference() == null
                                 || n instanceof AsmDataNode data && data.references().isEmpty())))
                     throw new IllegalArgumentException("Expected unchanged data without embedded relocations");
             }

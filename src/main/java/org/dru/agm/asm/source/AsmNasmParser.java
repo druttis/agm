@@ -196,11 +196,11 @@ public final class AsmNasmParser {
             current = line;
             if (line.tokens().isEmpty()) continue;
             if (repeat != null) {
-                if (line.tokens().size() != 1 || !line.tokens().getFirst().value().matches("(?i)movsb|stosb|stosd"))
+                if (line.tokens().size() != 1 || !line.tokens().getFirst().value().matches("(?i)(movs|lods|stos|cmps|scas|ins|outs)[bwdq]"))
                     throw new IllegalArgumentException("Expected string operation after REP");
                 statement(List.of(repeat.tokens().getFirst(), line.tokens().getFirst()));
                 repeat = null;
-            } else if (line.tokens().size() == 1 && line.tokens().getFirst().value().equalsIgnoreCase("rep")) {
+            } else if (line.tokens().size() == 1 && line.tokens().getFirst().value().matches("(?i)rep(e|z|ne|nz)?")) {
                 repeat = line;
             } else statement(line.tokens());
         }

@@ -15,7 +15,7 @@ public final class AsmCli {
             agm INPUT.asm [-o OUTPUT.asm | --in-place] [--preview]
                 --bits 16|32|64              default 32
                 --format bin|win32|win64     default from bits
-                --features x87,mmx,sse,sse2,cmov,sse41,avx,avx2,bmi1,xsave,threednow
+                --features x87,mmx,sse,sse2,sse3,cmov,sse41,avx,avx2,bmi1,xsave,threednow
                 -D NAME[=VALUE]              repeatable
                 -I DIRECTORY                 repeatable
                 --output-mode preserve|expanded

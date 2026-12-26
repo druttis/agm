@@ -6,6 +6,7 @@ import org.dru.agm.asm.module.AsmSection;
 import org.dru.agm.asm.module.AsmSymbolTable;
 import org.dru.agm.asm.module.*;
 import org.dru.agm.asm.operand.*;
+import org.dru.agm.asm.source.*;
 import org.dru.agm.asm.x86.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -99,6 +100,19 @@ class AsmFormTest {
                     new AsmSymbolTable(List.of(DEST.symbol()), List.of()),
                     List.of(new AsmSectionNode(AsmSection.TEXT, nodes)));
             final var source = AsmNasmWriterVisitor.generate(program, AsmNasmFormat.BIN);
+            final var subset = nodes.stream().filter(n -> {
+                if (!(n instanceof AsmInstructionNode instruction)) return true;
+                final var op = instruction.opcode();
+                return op.setCondition() || op.conditionalMove() || AsmStringOperation.of(op) != null
+                        || AsmInstructions.resolve(instruction, program.target()).feature() == AsmFeature.X87
+                        || op == AsmOpcode.SHLD || op == AsmOpcode.SHRD || op == AsmOpcode.RCL || op == AsmOpcode.RCR
+                        || instruction.operands().size() == 2 && instruction.operands().getLast() instanceof AsmSymbolReference;
+            }).toList();
+            final var roundTrip = program.withSections(List.of(new AsmSectionNode(AsmSection.TEXT, subset)));
+            final var text = AsmNasmWriterVisitor.generate(roundTrip, AsmNasmFormat.BIN);
+            final var file = AsmSourceFile.parse(directory.resolve("roundtrip.asm"), text);
+            final var parsed = AsmNasmParser.parse(AsmPreprocessorVisitor.preprocess(file), program.target());
+            assertEquals(text, AsmNasmWriterVisitor.generate(parsed.program(), AsmNasmFormat.BIN));
             final var lines = source.lines().toList();
             Files.writeString(directory.resolve("forms.asm"), source);
             final var process = new ProcessBuilder(System.getenv().getOrDefault("NASM_EXE", "nasm.exe"),

@@ -30,9 +30,70 @@ I exemplet läser MOV registren EBX och ECX samt ett 32-bitars minnesvärde och 
 
 - `AsmImmediate` innehåller ett heltal. Formen avgör om det ryms och om det måste kunna teckenutökas.
 - `AsmSymbolReference` är en symbol med ett valfritt heltalstillägg. Använd `AsmMemory` för åtkomst till minne vid en symbol.
+- `AsmDifference` anger två etiketter inom samma sektion och ett heltalstillägg. NASM beräknar skillnaden vid slutlig layout. Båda etiketterna måste vara definierade i modulen.
 - `AsmMemory` beskriver symbol, bas, index, skala och förskjutning. Operandstorleken avser värdet i minnet. Adressstorleken kan anges separat och härleds annars från registren eller processorläget.
 
 Tabellen täcker ett urval av heltal, kontrollflöde, x87, MMX, SSE och SSE2. Den använder explicita operandformer och täcker inte alla NASM-förkortningar, instruktionsprefix eller CPU-generationer. Segmentöverskridningar, fjärranrop och kontrollregister ingår inte. Symbolbindning, sektioner och slutlig layout kontrolleras separat från enskilda instruktioner.
+
+### Etikettskillnader i reservationer och MOV
+
+```nasm
+section .data
+patches_data: db 4, 5, 6
+patches_end:
+section .bss
+normalized: resd patches_end - patches_data
+syn_bss_end:
+section .text
+    mov ecx, syn_bss_end - normalized
+    ret
+```
+
+Här reserverar `resd` tre dubbelord. `ECX` får avståndet i byte, alltså 12.
+När `AsmReserveNode.difference()` är skild från `null` kan `count()` inte läsas före assemblering.
+AGM bevarar uttrycken och avstår från omskrivningar som kan ändra avstånden.
+NASM:s krav på att reservationsstorleken måste kunna beräknas i tid gäller fortfarande.
+
+### Symboloperander, villkor, skift och stränginstruktioner
+
+`MOV`, `ADD`, `ADC`, `SUB`, `SBB`, `AND`, `OR`, `XOR`, `CMP` och `TEST` kan ta en
+symbol med konstant tillägg eller en etikettskillnad som omedelbart värde.
+`add esi, patches_data` adderar adressen. Hakparenteser runt symbolen ger en
+minnesläsning. Utdataformatet begränsar möjliga relokeringar. För Win32 behövs
+32-bitars relokeringar. Symbolisk verifiering av adresser kräver länkningsuppgifter.
+
+Alla 16 villkor och deras alias stöds för `SETcc` på byte i register eller minne
+och `CMOVcc` med register- eller minneskälla. Välj `--features cmov` för `CMOVcc`.
+`SHLD` och `SHRD` tar en destination i register eller minne, ett lika brett
+källregister och ett skiftantal som byte eller `CL`. Bredden är 16, 32 eller 64 bitar.
+
+Utan operander kopierar `movsd` ett dubbelord med implicita indexregister.
+Med XMM-operander väljs SSE2-formen. `MOVS`, `LODS`, `STOS`, `CMPS` och `SCAS`
+stöder suffixen B, W, D och i 64-bitarsläge Q. `INS` och `OUTS` stöder B, W och D.
+Adressbredden styr index och repetitionsräknare. `REP` stöds för alla dessa
+familjer och `REPE`/`REPZ` samt `REPNE`/`REPNZ` för jämförelser. `AsmEmulator.runString`
+behåller utförda iterationer vid minnesfel. Port-I/O ger oavgjort resultat.
+
+### Klassisk x87 i NASM
+
+Tabellen täcker de 98 instruktionsnamnen i [NASM:s FPU-lista](https://www.nasm.us/doc/nasmaf.html)
+samt `FWAIT` med aliaset `WAIT`. Använd `--features x87`. För `FCMOVcc` behövs även
+`cmov` och för `FISTTP` även `sse3`. SSE3 aktiverar SSE2. Parsern översätter
+förkortningar som `fsub` till `fsubp st1, st0` och `fsub to st3` till `fsub st3, st0`.
+Miljö och komplett tillstånd använder lägets standardbredd, 14 respektive 94 byte
+i 16-bitarsläge och 28 respektive 108 byte i 32- och 64-bitarsläge.
+
+`FTST` läser ST0 och påverkar x87-statusordet. Heltalsflaggorna förblir oförändrade.
+Emulatorn hanterar även tom stack, signerad nolla, NaN och subnormala tal.
+Z3-modellen jämför stack, villkorsbitar och undantagsflaggorna IE och DE vid
+maskerade undantag. För en rak, anonym Win32-sekvens med giltig ST0 vid ingång
+kan exempelvis `ftst` följt av `ret` kontrolleras med
+`--features x87 --goal size --relocatable-code --x87-depth 1 --preview`.
+Ange det verkliga ingångsdjupet. Blandad kod kan fortfarande ge `INCONCLUSIVE`.
+Stackanalysen avstår från att anta ett bestämt djup efter `FPTAN` och `FSINCOS`
+eftersom C2 avgör om en ny stackposition tillkommer. Även ändringar i TOP eller
+taggar som kan ge luckor gör stackordningen okänd. Stödet för inläsning, effektanalys
+och utskrift är bredare än emulatorns och den symboliska verifieringens stöd.
 
 ## Effektanalys
 
@@ -493,7 +554,7 @@ Ta bort `--preview` för att skriva `examples/optimize.optimized.asm`. Utelämna
 | `--in-place` | Ersätt indata atomiskt. Kan kombineras med `--preview`. Får inte kombineras med `-o`. |
 | `--bits 16\|32\|64` | Standard är 32, eller 64 vid uttryckligt win64. BITS i filen ska stämma med målet. |
 | `--format bin\|win32\|win64` | Standard är bin för 16 bitar och motsvarande Win-format för 32 och 64 bitar. |
-| `--features x87,mmx,sse,sse2,cmov` | Välj tillägg. Listan är tom från början. |
+| `--features x87,mmx,sse,sse2,sse3,cmov` | Välj tillägg. Listan är tom från början. |
 | `-D NAMN=VÄRDE`, `-I KATALOG` | Kan upprepas. Ett utelämnat värde blir 1. Filens katalog söks före angivna sökvägar. |
 | `--output-mode preserve\|expanded` | Standard är preserve. Expanded skriver en fristående fil för vald konfiguration. |
 | `--goal size\|speed\|balanced` | Kostnadsmål för sökningen i fas 15. Standard är balanced. |

@@ -9,7 +9,7 @@ import org.dru.agm.asm.x86.AsmRegisterFamily;
 import java.util.*;
 
 /** Stack provenance in ST0-first order. Integers identify producing instructions,
- * negative values identify input slots. A conflict never authorizes a rewrite. */
+ * values -1 through -8 identify input slots and -9-index identifies an FXTRACT exponent. A conflict never authorizes a rewrite. */
 public record AsmX87Stack(Map<Integer, State> before, Map<Integer, State> after) {
     public enum Status { KNOWN, UNKNOWN, UNDERFLOW, OVERFLOW, DEPTH_CONFLICT, ORDER_CONFLICT }
 
@@ -84,15 +84,19 @@ public record AsmX87Stack(Map<Integer, State> before, Map<Integer, State> after)
         if (node.opcode() == AsmOpcode.EMMS || effects.fpuState() == AsmEffects.FpuState.X87_RESET)
             return new State(Status.KNOWN, List.of());
         if (effects.fpuState() == AsmEffects.FpuState.X87_RESTORE
+                || effects.fpuState() == AsmEffects.FpuState.X87_REMAP
                 || effects.flow() == AsmEffects.Flow.CALL || effects.fpuState() == AsmEffects.FpuState.MMX)
             return unknown(Status.UNKNOWN);
-        if (input.status() != Status.KNOWN || effects.fpuState() != AsmEffects.FpuState.X87)
+        if (input.status() != Status.KNOWN || !effects.fpuState().x87() || node.opcode() == AsmOpcode.FXAM)
             return input;
         final var slots = new ArrayList<>(input.slots());
         for (final var r : effects.reads())
             if (r.family() == AsmRegisterFamily.X87 && r.index() >= slots.size())
                 return unknown(Status.UNDERFLOW);
+        if (effects.fpuState() == AsmEffects.FpuState.X87_CONDITIONAL_PUSH)
+            return unknown(Status.UNKNOWN);
         if (effects.x87Delta() > 0) {
+            if (node.opcode() == AsmOpcode.FXTRACT) slots.set(0, -9 - index);
             if (slots.size() == 8)
                 return unknown(Status.OVERFLOW);
             if (node.opcode() == AsmOpcode.FLD && node.operands().getFirst() instanceof AsmRegister r)
@@ -112,8 +116,7 @@ public record AsmX87Stack(Map<Integer, State> before, Map<Integer, State> after)
                     slots.set(r.index(), copy ? slots.getFirst() : index);
                 }
             }
-            if (effects.x87Delta() < 0)
-                slots.removeFirst();
+            for (int i = 0; i < -effects.x87Delta(); i++) slots.removeFirst();
         }
         return new State(Status.KNOWN, slots);
     }

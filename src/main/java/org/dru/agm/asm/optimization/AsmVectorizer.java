@@ -74,7 +74,7 @@ public final class AsmVectorizer extends AsmInstructionPass {
     private int pack(final int i, final int limit) {
         final var load = at(i);
         final var scalar = load.opcode();
-        if (scalar != MOVSS && scalar != MOVSD || !(load.operands().getFirst() instanceof AsmRegister dst))
+        if (scalar != MOVSS && scalar != MOVSD || load.operands().isEmpty() || !(load.operands().getFirst() instanceof AsmRegister dst))
             return i;
         final boolean single = scalar == MOVSS;
         final int lanes = single ? 4 : 2;
@@ -91,7 +91,7 @@ public final class AsmVectorizer extends AsmInstructionPass {
         final var arithmetic = at(i + stride - 2);
         final var op = packed(arithmetic.opcode(), single);
         if (op == null || arithmetic.operands().getFirst() != dst || at(i + stride - 1).opcode() != scalar
-                || at(i + stride - 1).operands().getLast() != dst)
+                || at(i + stride - 1).operands().size() != 2 || at(i + stride - 1).operands().getLast() != dst)
             return i;
         final var left = stream(i, stride, lanes, 1);
         final var right = stream(i + 1, stride, lanes, 1);

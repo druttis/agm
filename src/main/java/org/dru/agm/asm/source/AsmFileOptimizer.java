@@ -133,7 +133,8 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
                 throw new IOException("Local search increased the assembled payload");
             details.add("Code " + first.code() + " -> " + last.code() + ", data " + first.data() + " -> " + last.data());
         }
-        final var verification = AsmVerification.check(before, after, new AsmFlow.Limits(1024, 128));
+        final var verification = AsmVerification.check(before, after, new AsmFlow.Limits(1024, 128),
+                localSize == null ? -1 : localSize.x87Depth());
         final boolean changed = !Arrays.equals(source.bytes(), bytes);
         final boolean rejected = rejects(verification.verdict(), changed);
         if (strict) details.add("Strict verification: " + (rejected ? "save blocked" : "save allowed"));

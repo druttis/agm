@@ -12,7 +12,7 @@ import java.util.*;
 /** One reference per operand occurrence, including repeated uses of shared AST nodes. */
 public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, AsmTarget> {
     public enum Use { BRANCH, CALL, ADDRESS, MEMORY }
-    /** Instruction is -1 for a symbolic data element. */
+    /** Instruction is -1 for data and reservation expressions. */
     public record Reference(int instruction, AsmSymbol symbol, long addend, Use use) {}
     public record Result(List<Reference> references, Set<AsmFeature> features, boolean indirectControl) {}
 
@@ -38,6 +38,17 @@ public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, Asm
         return super.visitTimesNode(node, target);
     }
 
+    private void difference(final int site, final AsmDifference value) {
+        references.add(new Reference(site, value.left(), value.addend(), Use.ADDRESS));
+        references.add(new Reference(site, value.right(), 0, Use.ADDRESS));
+    }
+
+    @Override
+    public Void visitReserveNode(final AsmReserveNode node, final AsmTarget target) {
+        if (node.difference() != null) difference(-1, node.difference());
+        return null;
+    }
+
     @Override
     public Void visitDataNode(final AsmDataNode node, final AsmTarget target) {
         node.references().forEach((index, ref) -> {
@@ -58,7 +69,8 @@ public final class AsmSymbolAnalysisVisitor extends AsmAbstractVisitor<Void, Asm
         };
         if (use != Use.ADDRESS && node.operands().isEmpty()) indirect = true;
         for (final var operand : node.operands()) {
-            if (operand instanceof AsmSymbolReference ref)
+            if (operand instanceof AsmDifference diff) difference(index, diff);
+            else if (operand instanceof AsmSymbolReference ref)
                 references.add(new Reference(index, ref.symbol(), ref.addend(), use));
             else {
                 if (use != Use.ADDRESS)

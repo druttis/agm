@@ -3,6 +3,7 @@ package org.dru.agm.asm.verification;
 import org.dru.agm.asm.ast.AsmInstructionNode;
 import org.dru.agm.asm.instruction.AsmEffects.Flag;
 import org.dru.agm.asm.instruction.AsmInstructions;
+import org.dru.agm.asm.instruction.AsmStringOperation;
 import org.dru.agm.asm.operand.*;
 import org.dru.agm.asm.x86.*;
 
@@ -135,43 +136,60 @@ public final class AsmEmulator {
                                       final State input, final int maxIterations) {
         AsmInstructions.resolve(instruction, target);
         final var op = instruction.opcode();
-        final int bytes = switch (op) {
-            case LODSB -> 1;
-            case LODSW -> 2;
-            case LODSD, SCASD, REP_STOSD -> 4;
-            default -> throw new IllegalArgumentException("Expected a string operation");
-        };
+        final var operation = AsmStringOperation.of(op);
+        if (operation == null || !instruction.operands().isEmpty())
+            throw new IllegalArgumentException("Expected a string operation");
         if (maxIterations < 0) throw new IllegalArgumentException("Negative iteration limit");
         final var initial = run(new AsmSequence(target, List.of()), input);
         final var regs = new ArrayList<>(initial.registers);
         var memory = initial.memory;
         var flags = initial.flags;
         final var width = instruction.implicitAddressSizeIn(target.mode());
-        final var index = op == SCASD || op == REP_STOSD ? width.destinationIndex() : width.sourceIndex();
-        final long count = op == REP_STOSD ? read(regs, width.counter()) : 1;
-        for (int i = 0; Long.compareUnsigned(i, count) < 0; i++) {
-            if (i == maxIterations || !flags.containsKey(DF))
-                return new Execution(new State(regs, flags, memory, null), "#inconclusive", i);
-            final long address = read(regs, index);
+        final var src = width.sourceIndex();
+        final var dst = width.destinationIndex();
+        final int bytes = operation.bytes();
+        final long count = op.repeated() ? read(regs, width.counter()) : 1;
+        int completed = 0;
+        while (Long.compareUnsigned(completed, count) < 0) {
+            if (completed == maxIterations || !flags.containsKey(DF)
+                    || operation.kind() == AsmStringOperation.Kind.INS || operation.kind() == AsmStringOperation.Kind.OUTS)
+                return new Execution(new State(regs, flags, memory, null), "#inconclusive", completed);
+            final long source = read(regs, src);
+            final long destination = read(regs, dst);
             try {
-                if (op == REP_STOSD) {
-                    memory = memory.store(address, bytes, read(regs, AsmRegister.EAX));
-                    write(regs, width.counter(), count - i - 1);
-                } else {
-                    final long value = memory.load(address, bytes);
-                    if (op == SCASD) {
-                        final var cmp = new AsmInstructionNode(CMP, AsmRegister.EAX, new AsmImmediate(value));
-                        flags = run(new AsmSequence(target, List.of(cmp)), initial).flags;
-                    } else {
-                        write(regs, bytes == 1 ? AsmRegister.AL : bytes == 2 ? AsmRegister.AX : AsmRegister.EAX, value);
+                final long value = operation.sourceIndex() ? memory.load(source, bytes) : read(regs, operation.accumulator());
+                switch (operation.kind()) {
+                    case MOVS, STOS -> memory = memory.store(destination, bytes, value);
+                    case LODS -> write(regs, operation.accumulator(), value);
+                    case SCAS, CMPS -> {
+                        final long other = memory.load(destination, bytes);
+                        final long sign = 1L << (bytes * 8 - 1);
+                        final long difference = (value - other) & mask(bytes * 8);
+                        final var result = new EnumMap<Flag, Boolean>(Flag.class);
+                        result.put(DF, flags.get(DF));
+                        result.put(CF, Long.compareUnsigned(value, other) < 0);
+                        result.put(OF, ((value ^ other) & (value ^ difference) & sign) != 0);
+                        result.put(SF, (difference & sign) != 0);
+                        result.put(ZF, difference == 0);
+                        result.put(AF, ((value ^ other ^ difference) & 16) != 0);
+                        result.put(PF, Integer.bitCount((int) difference & 255) % 2 == 0);
+                        flags = result;
                     }
+                    default -> throw new AssertionError(op);
                 }
-                write(regs, index, address + (flags.get(DF) ? -bytes : bytes));
             } catch (final AsmMemoryImage.Denied fault) {
-                return new Execution(new State(regs, flags, memory, fault.fault), "#fault", i);
+                return new Execution(new State(regs, flags, memory, fault.fault), "#fault", completed);
+            }
+            final int step = flags.get(DF) ? -bytes : bytes;
+            if (operation.sourceIndex()) write(regs, src, source + step);
+            if (operation.destinationIndex()) write(regs, dst, destination + step);
+            completed++;
+            if (op.repeated()) {
+                write(regs, width.counter(), count - completed);
+                if (operation.compares() && flags.get(ZF) == op.name().startsWith("REPNE_")) break;
             }
         }
-        return new Execution(new State(regs, flags, memory, null), "#end", (int) count);
+        return new Execution(new State(regs, flags, memory, null), "#end", completed);
     }
 
     public static State run(final AsmSequence sequence, final State input) {

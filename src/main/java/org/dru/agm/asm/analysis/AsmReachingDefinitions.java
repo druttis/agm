@@ -112,14 +112,12 @@ public record AsmReachingDefinitions(Map<Integer, State> before, Map<Integer, St
             for (final var lane : lanes(r, widen)) {
                 if ((mask & (1 << lane.part())) == 0)
                     continue;
-                out.put(lane, switch (graph.sites().get(i).node().opcode()) {
-                    case CMOVE, CMOVNE, REP_STOSD -> union(id, in.get(lane));
-                    default -> id;
-                });
+                final var op = graph.sites().get(i).node().opcode();
+                out.put(lane, op.conditionalMove() || op.repeated() ? union(id, in.get(lane)) : id);
             }
         }
-        final boolean conditional = switch (graph.sites().get(i).node().opcode()) {
-            case SHL, SAL, SHR, SAR, ROL, ROR -> graph.sites().get(i).node().operands().getLast() == AsmRegister.CL;
+        final boolean conditional = graph.sites().get(i).node().opcode().repeated() || switch (graph.sites().get(i).node().opcode()) {
+            case SHL, SAL, SHR, SAR, SHLD, SHRD, ROL, ROR, RCL, RCR -> graph.sites().get(i).node().operands().getLast() == AsmRegister.CL;
             default -> false;
         };
         for (final var f : effect.flagsWritten())

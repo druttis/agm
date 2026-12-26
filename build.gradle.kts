@@ -9,7 +9,7 @@ application {
 }
 
 group = "org.dru"
-version = "1.0.1"
+version = "1.0.2-preview.2"
 
 tasks.jar {
     from("LICENSE") { into("META-INF") }

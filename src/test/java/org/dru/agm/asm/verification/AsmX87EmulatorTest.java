@@ -37,6 +37,31 @@ class AsmX87EmulatorTest {
     }
 
     @Test
+    void testZeroStatusAndExceptions() {
+        final var test = op(FTST);
+        final var load = op(FLD, EXT);
+        for (final var value : List.of(ZERO, ZERO.negate(), ONE, ONE.negate(), fromDouble(Double.POSITIVE_INFINITY),
+                fromDouble(Double.NEGATIVE_INFINITY), INDEFINITE, new AsmFloat80(2, 1), new AsmFloat80(0, 1))) {
+            final var result = run(DEFAULT, image(value), load, test);
+            assertEquals(COMPLETE, result.outcome());
+            assertEquals(value, result.fpu().st(0).orElseThrow());
+            assertEquals(7, result.fpu().top());
+            final int expected = value.nan() || value.unsupported() ? 0x4501
+                    : value.zero() ? 0x4000 : value.subnormal() ? 2 : value.negative() ? 0x100 : 0;
+            assertEquals(expected, result.fpu().status() & 0x4703);
+        }
+        assertEquals(EXCEPTION, run(DEFAULT & ~INVALID, image(INDEFINITE), load, test).outcome());
+        assertEquals(EXCEPTION, run(DEFAULT & ~DENORMAL, image(new AsmFloat80(0, 1)), load, test).outcome());
+        assertEquals(0x4541, run(DEFAULT, AsmMemoryImage.ZERO, test).fpu().status());
+        assertEquals(AsmSymbolic.Result.EQUIVALENT, AsmX87Symbolic.verify(program(test, test), program(test), 1, STATUS));
+        assertEquals(AsmSymbolic.Result.DIFFERENT, AsmX87Symbolic.verify(program(test), program(), 1, STATUS));
+        assertEquals(AsmSymbolic.Result.DIFFERENT, AsmX87Symbolic.verify(
+                program(test, op(FLDZ), test), program(op(FLDZ), test), 1, STATUS));
+        assertEquals(AsmSymbolic.Result.EQUIVALENT, AsmX87Symbolic.verify(program(test), program(), 1, IGNORE_STATUS));
+        assertEquals(AsmSymbolic.Result.INCONCLUSIVE, AsmX87Symbolic.verify(program(test), program(test), 0, STATUS));
+    }
+
+    @Test
     void physicalTagsAndStackFaults() {
         final var state = run(DEFAULT, image(new AsmFloat80(0, 1)), op(FLD1), op(FLDZ), op(FLD, EXT)).fpu();
         assertEquals(5, state.top());

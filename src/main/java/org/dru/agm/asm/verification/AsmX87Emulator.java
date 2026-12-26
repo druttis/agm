@@ -221,6 +221,15 @@ public final class AsmX87Emulator {
         }
         status &= ~0x200;
         switch (op) {
+            case FTST -> {
+                final var value = read(0);
+                if (outcome != Outcome.COMPLETE) return;
+                final boolean unordered = value.nan() || value.unsupported();
+                if (unordered && raise(INVALID)) return;
+                if (value.exponent() == 0 && !value.zero() && raise(DENORMAL)) return;
+                final int comparison = unordered ? 0x4500 : value.zero() ? 0x4000 : value.negative() ? 0x100 : 0;
+                status = (status & ~0x4500) | comparison;
+            }
             case FLD1, FLDZ -> push(op == FLD1 ? ONE : ZERO);
             case FLD, FILD -> {
                 final var value = args.getFirst() instanceof AsmRegister r ? read(r.index())
