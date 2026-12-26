@@ -31,12 +31,46 @@ public record AsmLinkedSize(AsmProgramNode program, String selected, Optional<Pa
                     sdkX86.resolve("user32.lib").toAbsolutePath().toString());
             final var plain = new ArrayList<>(List.of(link.toAbsolutePath().toString(), "/nologo",
                     "/safeseh:no", "/subsystem:console", "/entry:start", "/nodefaultlib", "/out:plain.exe"));
-            final var packed = new ArrayList<>(List.of(crinkler.toAbsolutePath().toString(),
-                    "/SUBSYSTEM:CONSOLE", "/ENTRY:start", "/COMPMODE:INSTANT", "/HASHTRIES:1",
-                    "/HASHSIZE:4", "/OUT:packed.exe"));
+            final var packed = packedCommand(crinkler, "start");
             plain.addAll(inputs);
             packed.addAll(inputs);
             return new Tools(plain, packed, repetitions, 15);
+        }
+    }
+
+    private static ArrayList<String> packedCommand(final Path linker, final String entry) {
+        return new ArrayList<>(List.of(linker.toAbsolutePath().toString(), "/SUBSYSTEM:CONSOLE",
+                "/ENTRY:" + entry, "/COMPMODE:INSTANT", "/HASHTRIES:1", "/HASHSIZE:4", "/OUT:packed.exe"));
+    }
+
+    /** Assemble and pack a standalone Win32 source. Never execute the generated image. */
+    public static byte[] packWin32(final String source, final Path linker, final Path startup,
+                                   final String entry, final List<Path> libraries) throws IOException {
+        final var command = packedCommand(linker, entry);
+        command.add(startup.toAbsolutePath().toString());
+        command.add("code.obj");
+        for (final var library : libraries) command.add(library.toAbsolutePath().toString());
+        final var dir = Files.createTempDirectory("agm-crinkler-");
+        try {
+            Files.writeString(dir.resolve("code.asm"), source);
+            execute(dir, "nasm", List.of(System.getenv().getOrDefault("NASM_EXE", "nasm"), "-Werror",
+                    "-f", "win32", "code.asm", "-o", "code.obj"), 30, true);
+            execute(dir, "compress", command, 60, true);
+            final var image = Files.readAllBytes(dir.resolve("packed.exe"));
+            if (image.length < 2 || image[0] != 'M' || image[1] != 'Z')
+                throw new IOException("Crinkler did not produce an executable");
+            return image;
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Crinkler search interrupted", interrupted);
+        } catch (final IOException | java.util.concurrent.TimeoutException failure) {
+            final var log = dir.resolve(Files.exists(dir.resolve("compress.log")) ? "compress.log" : "nasm.log");
+            final var message = Files.exists(log) ? new String(Files.readAllBytes(log)).strip() : "";
+            throw new IOException(failure.getMessage() + "\n" + message, failure);
+        } finally {
+            try (final var files = Files.walk(dir)) {
+                for (final var file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
+            }
         }
     }
 

@@ -558,6 +558,7 @@ Ta bort `--preview` för att skriva `examples/optimize.optimized.asm`. Utelämna
 | `-D NAMN=VÄRDE`, `-I KATALOG` | Kan upprepas. Ett utelämnat värde blir 1. Filens katalog söks före angivna sökvägar. |
 | `--output-mode preserve\|expanded` | Standard är preserve. Expanded skriver en fristående fil för vald konfiguration. |
 | `--goal size\|speed\|balanced` | Kostnadsmål för sökningen i fas 15. Standard är balanced. |
+| `--goal compressed-size` | Win32 med `--crinkler` och `--startup`. Se [Crinkler i CLI](#crinkler-i-cli). |
 | `--strict` | Kräv `PROVED` för hela programmet när utfilens byte skiljer sig från originalet. |
 | `--cpu skylake\|zen5` | Profil för uppskattade cykler. Standard är skylake. |
 
@@ -844,9 +845,42 @@ Kör lokala tester separat med `./gradlew.bat optionalTest` följt av `./scripts
 
 Installationskontrollen packar upp ZIP-filen i en ny temporär katalog med mellanslag i namnet, granskar filerna, begränsar PATH och tömmer CLASSPATH. Den kräver PROVED vid förhandsgranskning och kontrollerar sparning till en separat fil, originalets kontrollsumma och assemblering av resultatet. Standardvalet är versionen i `build.gradle.kts`. Ange `-Archive` för en annan sökväg. Skriptet tar bort sin egen temporära katalog även om ett test misslyckas.
 
+## Crinkler i CLI
+
+```powershell
+./bin/agm.bat synth.asm --format win32 --features x87,cmov,sse3 --goal compressed-size --crinkler C:\tools\Crinkler.exe --startup play.obj --candidates 32 --budget 12 --preview
+```
+
+AGM använder `AsmCompressedSize.rank` för att rangordna verifierade varianter.
+`--candidates` begränsar antalet prövade omskrivningar (standard 32).
+`--budget` begränsar antalet Crinkler-anrop (standard 12), inklusive originalet.
+Båda värdena ska vara positiva. Varje variant provlänkas en gång. Vid lika
+storlek behålls den tidigare varianten. `packed` och `saved` avser EXE-byte.
+En liten skillnad kan bero på variation mellan körningar.
+
+Ta bort `--preview` för att spara. `-o player.exe` skriver exakt den uppmätta
+filen. `-o winner.asm` eller standardnamnet `synth.optimized.asm` ger den
+expanderade varianten för valda `-D` och `-I`. `--in-place` och `--output-mode preserve`
+stöds inte för detta mål. Använd betrodda verktyg. CLI:n startar aldrig EXE-filerna.
+
+Startobjektet länkas före AGM:s objekt. Standard är `/ENTRY:start` (NASM-symbol
+`_start`), `/SUBSYSTEM:CONSOLE`, `/COMPMODE:INSTANT`, `/HASHTRIES:1` och `/HASHSIZE:4`.
+Ändra ingång med `--entry NAMN`. AGM söker efter kernel32.lib, user32.lib och
+winmm.lib i `AGM_SDK_X86` eller Windows Kits 10 under `um/x86`. Upprepa
+`--library SÖKVÄG` för att ersätta hela bibliotekslistan.
+
+Om modulbevis saknas, till exempel vid layoutberoenden eller indirekta anrop,
+kan resultatet bli `selected=original links=1`. Med `--relocatable-code`
+kan AGM även pröva lokalt bevisade kandidater under angivna kontrakt.
+`--strict` utesluter sådana lokala kandidater. En lyckad länkning bevisar
+inte att hela spelaren fungerar. Kontrollera ljudet i den anropande appen.
+
+Kör integrationstestet med `AGM_CRINKLER` satt till sökvägen för Crinkler 3.0b
+och `./gradlew.bat optionalTest --tests '*AsmFileOptimizerTest.crinklerCli'`.
+
 ## Komprimeringsmedveten sökning (fas 37)
 
-Välj `AsmOptimizationGoal.COMPRESSED_SIZE` via Java-API:t för **betrodda testprogram**. Anropet kör externa verktyg och de byggda programmen med samma rättigheter som Java-processen. Använd verktyg, startobjekt och förväntad processretur från fas 35. CLI:t och sökningar som bara har objektstorlek och cykler saknar den information som krävs och avvisar detta mål.
+Välj `AsmOptimizationGoal.COMPRESSED_SIZE` via Java-API:t för **betrodda testprogram**. Anropet till `search` kör externa verktyg och de byggda programmen med samma rättigheter som Java-processen. Använd verktyg, startobjekt och förväntad processretur från fas 35.
 
 ```java
 final var tools = AsmLinkedSize.Tools.crinkler(link, crinkler, startup, sdkX86, 3);

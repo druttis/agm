@@ -638,5 +638,6 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 - [x] Utöka symboliska heltalsoperander, SETcc, CMOVcc, SHLD, SHRD, RCL och RCR. Kontrollera operandbredder, flaggor och Win32-relokeringar.
 - [x] Täck stränginstruktionernas bredder och repetitionsprefix. Skilj operandlös MOVSD från SSE2 och testa adressbredd och partiella kopior vid fel.
 - [x] Verifiera FTST i x87-emulatorn och Z3 för raka registersekvenser med angivet ingångsdjup och maskerade undantag.
+- [x] Exponera `--goal compressed-size` för Win32 i CLI. Testa kandidaturval, provlänkning med Crinkler, sparning av ASM eller EXE och skydd av befintlig utfil vid fel.
 
 - [x] [Ärende #1](https://github.com/druttis/agm/issues/1) – Bevara etikettskillnader inom samma sektion i data, hantera `FNSAVE` och `FRSTOR` med 108 bytes tillstånd samt expandera `%rotate`. Jämför Win32-objekt med NASM och testa CLI-förhandsgranskning.

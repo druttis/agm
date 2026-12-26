@@ -88,7 +88,7 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
         return run(input, null, true, true);
     }
 
-    private static Path sibling(final Path input) {
+    static Path sibling(final Path input) {
         final var name = input.getFileName().toString();
         final var base = name.toLowerCase(Locale.ROOT).endsWith(".asm") ? name.substring(0, name.length() - 4) : name;
         return input.resolveSibling(base + ".optimized.asm");
@@ -167,7 +167,7 @@ public record AsmFileOptimizer(AsmTarget target, AsmNasmFormat format, Options o
                 throw new IOException("Cannot overwrite included file: " + dependency);
     }
 
-    private static void publish(final Path destination, final byte[] bytes) throws IOException {
+    static void publish(final Path destination, final byte[] bytes) throws IOException {
         final var stage = Files.createTempFile(destination.getParent(), ".agm-", ".tmp");
         try {
             Files.write(stage, bytes);

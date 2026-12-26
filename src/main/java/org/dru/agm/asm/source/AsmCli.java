@@ -19,7 +19,13 @@ public final class AsmCli {
                 -D NAME[=VALUE]              repeatable
                 -I DIRECTORY                 repeatable
                 --output-mode preserve|expanded
-                --goal size|speed|balanced
+                --goal size|speed|balanced|compressed-size
+                --crinkler PATH --startup FILE.obj   compressed-size, Win32 only
+                --candidates N --budget N   defaults 32 trials, 12 links including baseline
+                --entry NAME                default start
+                --library FILE.lib          repeatable, replaces automatic Windows SDK libraries
+            Compressed-size links without executing the program, including in preview.
+            Output is expanded ASM by default. Use -o FILE.exe for the smallest linked file.
                 --cpu skylake|zen5
                 --strict                    require whole-program proof before saving changed bytes
                 --relocatable-code          local SIZE, Win32/Win64, symbolic entries and no code inspection
@@ -79,7 +85,9 @@ public final class AsmCli {
             AsmNasmFormat format = null;
             var goal = AsmOptimizationGoal.BALANCED;
             var cpu = AsmProcessor.SKYLAKE;
-            var output = Output.PRESERVE;
+            Output output = null;
+            final var compression = new LinkedHashMap<String, String>();
+            final var libraries = new ArrayList<Path>();
             final var features = EnumSet.noneOf(AsmFeature.class);
             final var definitions = new LinkedHashMap<String, String>();
             final var paths = new ArrayList<Path>();
@@ -100,7 +108,12 @@ public final class AsmCli {
                     case "--bits" -> mode = AsmMode.valueOf("BITS" + value(args, option));
                     case "--format" -> format = AsmNasmFormat.valueOf(upper(value(args, option)));
                     case "--output-mode" -> output = Output.valueOf(upper(value(args, option)));
-                    case "--goal" -> goal = AsmOptimizationGoal.valueOf(upper(value(args, option)));
+                    case "--goal" -> goal = AsmOptimizationGoal.valueOf(upper(value(args, option)).replace('-', '_'));
+                    case "--crinkler", "--startup", "--entry", "--budget", "--candidates" -> {
+                        if (compression.putIfAbsent(option, value(args, option)) != null)
+                            throw new IllegalArgumentException("Duplicate " + option);
+                    }
+                    case "--library" -> libraries.add(Path.of(value(args, option)));
                     case "--cpu" -> cpu = AsmProcessor.valueOf(upper(value(args, option)));
                     case "--features" -> {
                         for (final var name : value(args, option).split(",", -1))
@@ -133,9 +146,19 @@ public final class AsmCli {
             };
             if (!relocatable && (readable || volatileFlags || depth >= 0))
                 throw new IllegalArgumentException("Local contracts require --relocatable-code");
-            final var optimizer = new AsmFileOptimizer(new AsmTarget(mode, features), format,
-                    new AsmPreprocessorVisitor.Options(definitions, paths), output, goal, cpu,
-                    relocatable ? new AsmLocalSize.Contract(readable, volatileFlags, depth) : null, strict);
+            final var target = new AsmTarget(mode, features);
+            final var options = new AsmPreprocessorVisitor.Options(definitions, paths);
+            final var contract = relocatable ? new AsmLocalSize.Contract(readable, volatileFlags, depth) : null;
+            if (goal == AsmOptimizationGoal.COMPRESSED_SIZE) {
+                if (format != AsmNasmFormat.WIN32 || mode != AsmMode.BITS32 || replace || output == Output.PRESERVE)
+                    throw new IllegalArgumentException("compressed-size requires Win32, expanded output and a separate file");
+                AsmCrinklerCli.run(input, destination, preview, target, options, contract, strict, compression, libraries, out);
+                return 0;
+            }
+            if (!compression.isEmpty() || !libraries.isEmpty())
+                throw new IllegalArgumentException("Crinkler options require --goal compressed-size");
+            final var optimizer = new AsmFileOptimizer(target, format, options,
+                    output == null ? Output.PRESERVE : output, goal, cpu, contract, strict);
             final AsmFileOptimizer.Report report;
             if (replace)
                 report = preview ? optimizer.previewReplacement(input) : optimizer.replaceOriginal(input);

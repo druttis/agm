@@ -179,7 +179,7 @@ Den symboliska verifieringen i fas 45 identifierade **18 globala kodingångar** 
 | `size` | Minst antal assemblerade byte. För BIN räknas hela filen, för objekt kod och initialiserade data före länkning. | CLI och Java |
 | `speed` | Lägst uppskattat antal cykler. Färre byte avgör vid lika värden. | CLI och Java |
 | `balanced` | Lägst värde för byte + 2 × uppskattade cykler. | CLI och Java |
-| `COMPRESSED_SIZE` | Minsta uppmätta packade program efter provlänkning med exempelvis Crinkler. | Java med externa verktyg |
+| `compressed-size` | Minsta uppmätta packade program efter provlänkning. | CLI för Win32 med Crinkler samt Java |
 
 Ange exempelvis `--goal size` i CLI:t. Standardmålet är `balanced` för en fil och `size` för ett projekt. `--cpu skylake` och `--cpu zen5` väljer förenklade modeller för latens och genomströmning. Cykeltalen är uppskattningar. [Så fungerar kostnadsmodellen](INSTRUCTIONS.md#kostnadsstyrd-optimering).
 
@@ -283,6 +283,17 @@ nasm -f win32 result.asm -o result.obj
 ```
 
 `--preview` visar diff, storlek, uppskattade cykler och verifieringsresultat. `expanded` skriver fristående kod för valda definitioner. Standardläget `preserve` bevarar källstrukturen. Utan `-o` skapas normalt en separat fil med ändelsen `.optimized.asm`. Endast `--in-place` ersätter originalet.
+
+### Provlänka med Crinkler
+
+```powershell
+./bin/agm.bat synth.asm --format win32 --features x87,cmov,sse3 --goal compressed-size --crinkler C:\tools\Crinkler.exe --startup play.obj --candidates 32 --budget 12 -o player.exe
+```
+
+Byt till `-o winner.asm` för att spara den valda fristående källfilen.
+`--preview` provlänkar utan att spara. CLI:n kör NASM och Crinkler men startar
+aldrig spelaren. Se [Crinkler i CLI](INSTRUCTIONS.md#crinkler-i-cli) för
+bibliotek, ingångssymbol och verifieringsgränser.
 
 ## Verifiering
 

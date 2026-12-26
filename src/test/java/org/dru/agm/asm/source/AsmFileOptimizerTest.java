@@ -32,6 +32,71 @@ class AsmFileOptimizerTest {
     }
 
     @Test
+    void compressedSizeArguments() {
+        assertTrue(cli(0, "--help").contains("--goal size|speed|balanced|compressed-size"));
+        assertTrue(cli(1, "input.asm", "--goal", "compressed-size").contains("--startup"));
+        assertTrue(cli(1, "input.asm", "--goal", "compressed-size", "--format", "win64").contains("Win32"));
+        assertTrue(cli(1, "input.asm", "--goal", "compressed-size", "--in-place").contains("separate"));
+        assertTrue(cli(1, "input.asm", "--goal", "size", "--budget", "2").contains("compressed-size"));
+        for (final var flag : List.of("--budget", "--candidates"))
+            assertTrue(cli(1, "input.asm", "--goal", "compressed-size", "--startup", "start.obj",
+                    "--crinkler", "tool.exe", flag, "0").contains("positive"));
+    }
+
+    @Test
+    @Tag("optional")
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "AGM_CRINKLER", matches = ".+")
+    void crinklerCli() throws Exception {
+        final var startup = dir.resolve("play test.obj");
+        final var stub = Files.writeString(dir.resolve("play.asm"), """
+                global _start
+                extern _sample, _ExitProcess@4
+                section .text
+                _start:
+                    call _sample
+                    push eax
+                    call _ExitProcess@4
+                """);
+        final var nasm = new ProcessBuilder(System.getenv().getOrDefault("NASM_EXE", "nasm"),
+                "-f", "win32", stub.toString(), "-o", startup.toString()).inheritIO().start();
+        assertEquals(0, nasm.waitFor());
+        final var source = Files.writeString(dir.resolve("code.asm"), """
+                global _sample
+                _sample:
+                    add eax, ecx
+                    mov eax, eax
+                    add eax, ecx
+                    ret
+                """);
+        final var exe = dir.resolve("player.exe");
+        final var linker = System.getenv("AGM_CRINKLER");
+        final var preview = cli(0, source.toString(), "--goal", "compressed-size", "--crinkler", linker,
+                "--startup", startup.toString(), "--candidates", "32", "--budget", "1", "--preview", "-o", exe.toString());
+        assertTrue(preview.contains("links=1 ") && preview.contains("selected=original"), preview);
+        assertFalse(Files.exists(exe));
+        final var report = cli(0, source.toString(), "--goal", "compressed-size", "--crinkler", linker,
+                "--startup", startup.toString(), "--budget", "2", "-o", exe.toString());
+        System.out.println(report);
+        assertTrue(report.contains("links=2 ") && report.contains("proof=module"), report);
+        final var bytes = Files.readAllBytes(exe);
+        assertEquals('M', bytes[0]);
+        assertEquals('Z', bytes[1]);
+        assertTrue(report.contains(" -> " + bytes.length + " saved="), report);
+        cli(1, source.toString(), "--goal", "compressed-size", "--crinkler", linker,
+                "--startup", startup.toString(), "--entry", "absent", "-o", exe.toString());
+        assertArrayEquals(bytes, Files.readAllBytes(exe));
+        cli(0, source.toString(), "--goal", "compressed-size", "--crinkler", linker,
+                "--startup", startup.toString(), "--budget", "1");
+        assertTrue(Files.readString(dir.resolve("code.optimized.asm")).contains("mov eax, eax"));
+        assertTrue(Files.readString(source).contains("mov eax, eax"));
+        Files.writeString(source, "global _sample\n_sample: fld1\nftst\nret\n");
+        final var restricted = cli(0, source.toString(), "--features", "x87", "--goal", "compressed-size",
+                "--crinkler", linker, "--startup", startup.toString(), "--relocatable-code", "--preview");
+        assertTrue(restricted.contains("INCONCLUSIVE") && restricted.contains("selected=original links=1"), restricted);
+        assertTrue(Files.readString(dir.resolve("code.optimized.asm")).contains("mov eax, eax"));
+    }
+
+    @Test
     void counterexampleCannotBePublished() throws IOException {
         final var base = optimizer();
         final var strict = new AsmFileOptimizer(base.target(), base.format(), base.options(), base.output(),
