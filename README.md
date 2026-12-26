@@ -1,4 +1,4 @@
-# AGM 1.0.1
+# AGM 1.0.2
 
 [![CI](https://github.com/druttis/agm/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/druttis/agm/actions/workflows/ci.yml)
 [![Licens MIT](https://img.shields.io/github/license/druttis/agm)](LICENSE)
@@ -245,7 +245,7 @@ För ett 4K-intro är **storleken efter packning** avgörande. I [ett av Win32-t
 
 ## Installation på Windows x64
 
-Hämta **agm-1.0.1.zip** från [GitHub Releases](https://github.com/druttis/agm/releases/latest) för en färdig distribution.
+Hämta **agm-1.0.2.zip** från [GitHub Releases](https://github.com/druttis/agm/releases/latest) för en färdig distribution.
 
 Installera JDK 25 och NASM 3.02. Ange `JAVA_HOME` eller ha `java` i PATH. Lägg `nasm.exe` i PATH eller ange hela sökvägen i `NASM_EXE`. ZIP-filen innehåller startskript, Java-beroenden inklusive Z3, exempel och dokumentation.
 
@@ -253,8 +253,8 @@ Bygg från projektroten och packa upp i en ny katalog med PowerShell.
 
 ```powershell
 ./gradlew.bat distZip
-Expand-Archive ./build/distributions/agm-1.0.1.zip -DestinationPath ./install
-Set-Location ./install/agm-1.0.1
+Expand-Archive ./build/distributions/agm-1.0.2.zip -DestinationPath ./install
+Set-Location ./install/agm-1.0.2
 ```
 
 Med en färdig ZIP-fil räcker det att packa upp den och gå till katalogen som innehåller `bin` och `lib`.

@@ -1,5 +1,12 @@
 # Versionshistorik
 
+## 1.0.2 – 2026-12-26
+
+* CLI-målet `--goal compressed-size` provlänkar Win32-kandidater med Crinkler och väljer den minsta uppmätta EXE-filen. Spara EXE eller expanderad ASM. CLI:n startar aldrig den genererade spelaren. Crinkler installeras separat.
+* Utökat stöd för klassiska x87-instruktioner och implicita operander. Emulatorn och Z3-modellen stöder `FTST` med dokumenterade verifieringsvillkor.
+* Etikettskillnader i reservationer och heltalsinstruktioner samt symboliska operander i bland annat `ADD` och `SUB`.
+* Alla villkor och alias för `SETcc` och `CMOVcc`, dubbelskiften `SHLD` och `SHRD`, rotation genom carry och stränginstruktioner med repetitionsprefix. Operandlös `MOVSD` skiljs från SSE2-formen.
+
 ## 1.0.1 – 2026-12-26
 
 * Etikettskillnader i datadirektiv bevaras tills NASM beräknar de slutliga avstånden inom sektionen.
