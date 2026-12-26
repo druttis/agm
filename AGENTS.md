@@ -629,3 +629,7 @@ Prioritera fas 43, 45, 46 och 47 i den ordningen för att mäta och förbättra 
 - [x] Granska Git-historiken inför publicering och kontrollera den publicerade ZIP-filens kontrollsumma.
 - [x] Lägg till märken för CI, licens och version samt projektbeskrivning och ämnesord på GitHub.
 - [x] Gör repot publikt och verifiera att releasen går att hämta utan inloggning.
+
+### NASM-kompatibilitet efter 1.0
+
+- [x] [Ärende #1](https://github.com/druttis/agm/issues/1) – Bevara etikettskillnader inom samma sektion i data, hantera `FNSAVE` och `FRSTOR` med 108 bytes tillstånd samt expandera `%rotate`. Jämför Win32-objekt med NASM och testa CLI-förhandsgranskning.

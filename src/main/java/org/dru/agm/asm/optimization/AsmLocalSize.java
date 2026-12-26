@@ -70,7 +70,8 @@ public final class AsmLocalSize {
                 || site.node().operands().stream().anyMatch(o -> o instanceof AsmMemory m
                         && (m.disp8() || m.disp32() || m.splitDisplacement() || m.subtract() != null)))
                 || program.origin().isPresent() || program.sections().stream().flatMap(s -> s.children().stream())
-                .anyMatch(n -> n instanceof AsmLabelNode l && l.position() != null)
+                .anyMatch(n -> n instanceof AsmLabelNode l && l.position() != null
+                        || n instanceof AsmDataNode data && data.subtrahends().values().stream().anyMatch(code::contains))
                 || search.positions.size() != search.graph.sites().size()
                 || program.sections().stream().filter(s -> s.section().flags().contains(AsmSectionFlag.EXECUTE))
                 .flatMap(s -> s.children().stream()).anyMatch(n -> !(n instanceof AsmLabelNode

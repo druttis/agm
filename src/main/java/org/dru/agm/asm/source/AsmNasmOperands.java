@@ -74,13 +74,15 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
             if (count * bytes.length > 16_777_216 || count * unit.references().size() > 100_000)
                 throw new IllegalArgumentException("TIMES expansion too large");
             final var data = new byte[(int) count * bytes.length];
+            final var subtract = new HashMap<Integer, AsmSymbol>();
             final var refs = new HashMap<Integer, AsmSymbolReference>();
             for (int i = 0; i < count; i++) {
                 System.arraycopy(bytes, 0, data, i * bytes.length, bytes.length);
                 final int first = i * bytes.length / unit.size().bytes();
+                unit.subtrahends().forEach((index, symbol) -> subtract.put(first + index, symbol));
                 unit.references().forEach((index, ref) -> refs.put(first + index, ref));
             }
-            return new AsmDataNode(unit.size(), data, refs);
+            return new AsmDataNode(unit.size(), data, refs, subtract);
         }
         if (storage(head)) {
             final var width = width(head);
@@ -118,6 +120,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
 
     private AsmDataNode data(final AsmOperandSize size, final List<List<Token>> parts) {
         final var bytes = new ByteArrayOutputStream();
+        final var subtract = new HashMap<Integer, AsmSymbol>();
         final var references = new HashMap<Integer, AsmSymbolReference>();
         for (final var part : parts) {
             if (part.size() == 1 && part.getFirst().kind() == STRING) {
@@ -138,7 +141,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
             final var value = decimal && size == QWORD
                     ? new AsmImmediate(Double.doubleToRawLongBits(Double.parseDouble(literal)))
                     : decimal && size == DWORD ? new AsmImmediate(Float.floatToRawIntBits(Float.parseFloat(literal)))
-                    : scalar(part);
+                    : scalar(part, subtract, bytes.size() / size.bytes());
             if (value instanceof AsmSymbolReference ref)
                 references.put(bytes.size() / size.bytes(), ref);
             long bits = value instanceof AsmImmediate imm ? imm.value() : 0;
@@ -147,7 +150,7 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
                 bits >>= 8;
             }
         }
-        return new AsmDataNode(size, bytes.toByteArray(), references);
+        return new AsmDataNode(size, bytes.toByteArray(), references, subtract);
     }
 
     private static <E extends Enum<E>> E lookup(final Class<E> type, final Token token) {
@@ -275,11 +278,16 @@ record AsmNasmOperands(AsmTarget target, Map<String, AsmSymbol> symbols, String 
     }
 
     private AsmOperand scalar(final List<Token> tokens) {
+        return scalar(tokens, null, 0);
+    }
+
+    private AsmOperand scalar(final List<Token> tokens, final Map<Integer, AsmSymbol> subtract, final int index) {
         if (tokens.stream().noneMatch(t -> t.kind() == IDENTIFIER))
             return new AsmImmediate(number(tokens));
         final var linear = linear(tokens);
-        if (linear.base != null || linear.index != null || linear.symbol == null || linear.subtract != null)
+        if (linear.base != null || linear.index != null || linear.symbol == null || linear.subtract != null && subtract == null)
             throw new IllegalArgumentException("Expected symbol and constant");
+        if (linear.subtract != null) subtract.put(index, linear.subtract);
         return new AsmSymbolReference(linear.symbol, linear.offset);
     }
 

@@ -259,7 +259,10 @@ public final class AsmInstructions {
         fp.add(FCOM, spec(ST, READ));
         fp.add(FCOM, mem(DWORD, READ));
         fp.add(FCOM, mem(QWORD, READ));
-        new Group(table, Set.of(BITS32, BITS64), X87).add(FSTENV, mem(ENV28, WRITE));
+        final var state = new Group(table, Set.of(BITS32, BITS64), X87);
+        state.add(FSTENV, mem(ENV28, WRITE));
+        state.add(FNSAVE, mem(STATE108, WRITE));
+        state.add(FRSTOR, mem(STATE108, READ));
         final var insert = new Group(table, LONG, SSE41);
         for (final var src : List.of(reg(QWORD, READ), mem(QWORD, READ)))
             insert.add(PINSRQ, spec(VECTOR, READ_WRITE), src, imm(BYTE));

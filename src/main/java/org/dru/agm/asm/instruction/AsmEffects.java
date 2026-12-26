@@ -24,10 +24,10 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
     public static final Set<Flag> ARITHMETIC = Set.of(CF, PF, AF, ZF, SF, OF);
     public enum Flow { NEXT, BRANCH, JUMP, CALL, RETURN }
     public enum FpuState {
-        NONE, X87, X87_RESET, MMX, EMPTY_TAGS, MXCSR;
+        NONE, X87, X87_RESET, X87_RESTORE, MMX, EMPTY_TAGS, MXCSR;
 
         public boolean x87() {
-            return this == X87 || this == X87_RESET;
+            return this == X87 || this == X87_RESET || this == X87_RESTORE;
         }
     }
 
@@ -393,6 +393,11 @@ public record AsmEffects(Set<AsmRegister> reads, Set<AsmRegister> writes,
                     defined.addAll(ARITHMETIC);
                     if (op == FUCOMIP || op == FCOMIP)
                         delta = -1;
+                }
+                case FNSAVE, FRSTOR -> {
+                    if (op == FNSAVE) reads.addAll(EnumSet.range(ST0, ST7));
+                    writes.addAll(EnumSet.range(ST0, ST7));
+                    fpu = op == FNSAVE ? FpuState.X87_RESET : FpuState.X87_RESTORE;
                 }
                 case FINIT, FNINIT -> fpu = FpuState.X87_RESET;
                 case EMMS -> fpu = FpuState.EMPTY_TAGS;
