@@ -1,5 +1,13 @@
 # Versionshistorik
 
+## 1.0.1 – 2026-12-26
+
+* Etikettskillnader i datadirektiv bevaras tills NASM beräknar de slutliga avstånden inom sektionen.
+* `FNSAVE` och `FRSTOR` stöds i 32- och 64-bitarsläge med en 108 byte stor tillståndsbild för x87.
+* `%rotate` roterar parametrarna i det aktuella makroanropet och stöder även negativa steg.
+
+Ändringarna åtgärdar [ärende #1](https://github.com/druttis/agm/issues/1) i [PR #2](https://github.com/druttis/agm/pull/2).
+
 ## 1.0.0 – 2026-12-24
 
 * AGM distribueras under [MIT-licensen](LICENSE). README förtydligar villkoren för optimerad kod.
